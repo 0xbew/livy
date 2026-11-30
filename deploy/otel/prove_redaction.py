@@ -7,7 +7,9 @@ attribute (user.*, enduser.*, host.*, organization.id, identity.source,
 process.*, workspace.host_paths) everywhere an attribute can sit (metric exemplars
 included; span links are not, see collector.yaml), every content
 attribute Claude Code documents, Codex's free-text fields and metrics, and an unlisted
-span event. Fails if any of it comes out, if a request without the right token is
+span event. Claude Code's records also carry an attribute no allowlist names (one a later
+release could add), free text in a log body, and text nested in a list or key-value list
+value of a kept attribute. Fails if any of it comes out, if a request without the right token is
 accepted, if pubsub.yaml does not validate, or if the metadata the export is for (handle,
 session, model, tokens, cost, tool name, error class) does not come out.
 
@@ -54,11 +56,22 @@ KEPT = {"livy.handle": "octocat", "service.name": "claude-code", "session.id": "
         "event.name": "api_request", "cost_usd": "0.01", "input_tokens": "12", "tool_name": "Bash",
         "error_type": "Error_ENOENT", "error_class": "Error_ENOENT", "attempt": "1",
         "input_token_count": "34", "conversation.id": "c-1", "type": "input",
-        "turn.id": "t-1", "call_id": "call-1", "outcome": "ok"}
+        "turn.id": "t-1", "call_id": "call-1", "outcome": "ok", "prompt.id": "p-1", "cache_read_tokens": "3",
+        "gen_ai.usage.input_tokens": "12", "client_request_id": "r-1"}
 
 
 def _kv(key: str, value: str) -> dict[str, Any]:
     return {"key": key, "value": {"stringValue": value}}
+
+
+def _unknown(where: str) -> list[dict[str, Any]]:
+    """Text a later Claude Code release could send: a new key, values nested in kept keys, and a
+    value nested in an unlisted key that would flatten into a kept name."""
+    return [_kv("future_" + where, MARK + where),
+            {"key": "query_source", "value": {"kvlistValue": {"values": [_kv("session.id", MARK + "kvlist")]}}},
+            {"key": "speed", "value": {"arrayValue": {"values": [{"stringValue": MARK + "array"}]}}},
+            # Flattened, this would be gen_ai.system, a kept name.
+            {"key": "gen_ai", "value": {"kvlistValue": {"values": [_kv("system", MARK + "flattened")]}}}]
 
 
 def _identity() -> list[dict[str, Any]]:
@@ -79,7 +92,8 @@ def _scope(name: str) -> dict[str, Any]:
 def logs() -> dict[str, Any]:
     api_request = {"timeUnixNano": "1", "body": {"stringValue": "claude_code.api_request"}, "attributes":
                    _identity() + [_kv("event.name", "api_request"), _kv("session.id", "s-1"), _kv("model", "m-1"),
-                                  _kv("cost_usd", "0.01"), _kv("input_tokens", "12")]}
+                                  _kv("cost_usd", "0.01"), _kv("input_tokens", "12"), _kv("prompt.id", "p-1"),
+                                  _kv("cache_read_tokens", "3")] + _unknown("log")}
     prompt = {"timeUnixNano": "1", "body": {"stringValue": "claude_code.user_prompt"}, "attributes":
               [_kv(k, MARK + k) for k in CLAUDE_LOG_CONTENT] + [_kv("event.name", "user_prompt")]}
     tool_result = {"timeUnixNano": "1", "body": {"stringValue": "claude_code.tool_result"}, "attributes":
@@ -87,9 +101,12 @@ def logs() -> dict[str, Any]:
                     _kv("error", MARK + "ENOENT: /Users/someone/file")]}
     api_error = {"timeUnixNano": "1", "body": {"stringValue": "claude_code.api_error"}, "attributes":
                  [_kv("event.name", "api_error"), _kv("error_code", "529"), _kv("error", MARK + "api error text")]}
+    # The body holds the event name; anything else there is blanked.
+    free_body = {"timeUnixNano": "1", "body": {"stringValue": "claude_code.api_error " + MARK + "body"},
+                 "attributes": [_kv("event.name", "api_error")]}
     claude = {"resource": _resource("claude-code"),
               "scopeLogs": [{"scope": _scope("com.anthropic.claude_code.events"),
-                             "logRecords": [api_request, prompt, tool_result, api_error]}]}
+                             "logRecords": [api_request, prompt, tool_result, api_error, free_body]}]}
     # Codex: free text on its records whatever its config says; only the allowlist passes.
     codex_record = {"timeUnixNano": "1", "body": {"stringValue": MARK + "body"}, "attributes":
                     _identity() + [_kv("event.name", "codex.tool_result"), _kv("arguments", MARK + "arguments"),
@@ -105,8 +122,10 @@ def logs() -> dict[str, Any]:
 
 def metrics() -> dict[str, Any]:
     point = {"timeUnixNano": "1", "asDouble": 12,
-             "attributes": _identity() + [_kv("session.id", "s-1"), _kv("type", "input"), _kv("model", "m-1")],
-             "exemplars": [{"timeUnixNano": "1", "asDouble": 12, "filteredAttributes": _identity()}]}
+             "attributes": _identity() + _unknown("datapoint") +
+             [_kv("session.id", "s-1"), _kv("type", "input"), _kv("model", "m-1")],
+             "exemplars": [{"timeUnixNano": "1", "asDouble": 12,
+                            "filteredAttributes": _identity() + _unknown("exemplar")}]}
     metric = {"name": "claude_code.token.usage", "unit": "tokens",
               "sum": {"aggregationTemporality": 1, "isMonotonic": True, "dataPoints": [point]}}
     codex_point = {"timeUnixNano": "1", "asDouble": 1,
@@ -131,11 +150,13 @@ def _span(span_id: str, name: str, attrs: list[dict[str, Any]], events: list[dic
 def traces() -> dict[str, Any]:
     tool = _span("02" * 8, "claude_code.tool",
                  [_kv(k, MARK + k) for k in CLAUDE_SPAN_CONTENT] + _identity() +
-                 [_kv("tool_name", "Bash"), _kv("session.id", "s-1")],
+                 _unknown("span") + [_kv("tool_name", "Bash"), _kv("session.id", "s-1"),
+                                     _kv("gen_ai.usage.input_tokens", "12")],
                  [{"name": "tool.output", "timeUnixNano": "1",
                    "attributes": [_kv(k, MARK + k) for k in ("content", "output", "diff", "bash_command")]},
                   {"name": "gen_ai.request.attempt", "timeUnixNano": "1",
-                   "attributes": [_kv("attempt", "1")] + _identity()},
+                   "attributes": [_kv("attempt", "1"), _kv("client_request_id", "r-1")] + _identity() +
+                   _unknown("spanevent")},
                   {"name": "claude_code.future_event", "timeUnixNano": "1",
                    "attributes": [_kv("detail", MARK + "future_event")]}])
     execution = _span("03" * 8, "claude_code.tool.execution",
@@ -254,10 +275,13 @@ def main() -> int:
     if len(exported) < 3:
         problems.append(f"{len(exported)} of 3 exports written\n{container_logs}")
     text = json.dumps(exported)
-    pairs = {(kv["key"], _scalar(kv["value"])) for kv in _flatten(exported)}
+    found = [(kv["key"], _scalar(kv["value"])) for kv in _flatten(exported)]
+    pairs = set(found)
     problems += sorted({f"leaked: {k}" for k, v in pairs if v.startswith(MARK)})
-    if MARK in text and not any(p.startswith("leaked") for p in problems):
-        problems.append("leaked: a marked value outside any attribute (a body or status message)")
+    outside = text.count(MARK) - sum(v.startswith(MARK) for _, v in found)
+    if outside > 0:
+        problems.append(f"leaked: {outside} marked values outside any attribute's own value "
+                        "(a body, a status message, a list item)")
     problems += [f"identity key present: {k}" for k in sorted({k for k, _ in pairs if k in IDENTITY})]
     problems += [f"dropped wanted attribute {k}={v}" for k, v in KEPT.items() if (k, v) not in pairs]
     if problems:

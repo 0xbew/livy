@@ -62,6 +62,15 @@ const (
 	refreshMargin = 10 * time.Minute
 	opaqueTTL     = 25 * time.Minute
 	reportEvery   = time.Hour
+	// writeTimeout outlasts the slowest answer a forward can owe: the body read, then two
+	// header fetches and two collector tries. Cut sooner, a delivered export reads as failed.
+	writeTimeout = clientTimeout + 2*(helperTimeout+upstreamTimeout) + time.Minute
+	// idleTimeout keeps a connection open across a metrics exporter's 60 s interval.
+	idleTimeout = 2 * time.Minute
+	// maxInflight is how many exports are held in memory at once, each up to maxBody and
+	// more once inflated; past it an export is answered 503, which OTLP exporters retry.
+	maxInflight = 32
+	busyRetry   = "1"
 )
 
 // DataNames are the files and folders this package keeps in the data folder, by exact name.
@@ -382,6 +391,7 @@ func (r *Relay) save() {
 // Handler serves the relay on a listener bound to port.
 func (r *Relay) Handler(port int) http.Handler {
 	hosts := map[string]bool{"127.0.0.1:" + strconv.Itoa(port): true, "localhost:" + strconv.Itoa(port): true}
+	slots := make(chan struct{}, maxInflight)
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		status, why := Admit(q, hosts)
 		if status == 0 && (r.Key == "" || subtle.ConstantTimeCompare([]byte(q.Header.Get(KeyHeader)), []byte(r.Key)) != 1) {
@@ -399,6 +409,13 @@ func (r *Relay) Handler(port int) http.Handler {
 		// credentials (a managed otelHeadersHelper's API key), which Livy never stores or logs.
 		q.Header = exportHeaders(q.Header)
 		if r.holds(w) {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		default:
+			r.busy(w)
 			return
 		}
 		body, err := io.ReadAll(io.LimitReader(q.Body, q.ContentLength))
@@ -465,6 +482,14 @@ func (r *Relay) holds(w http.ResponseWriter) bool {
 	r.record("held: " + why)
 	http.Error(w, "livy: OTEL export is held off: "+why, http.StatusServiceUnavailable)
 	return true
+}
+
+// busy answers an export that arrived with maxInflight already in memory, counted and said at
+// most once an hour like any export not delivered.
+func (r *Relay) busy(w http.ResponseWriter) {
+	r.record(fmt.Sprintf("busy: %d exports already in flight", maxInflight))
+	w.Header().Set("Retry-After", busyRetry)
+	http.Error(w, "livy: too many exports in flight, retry", http.StatusServiceUnavailable)
 }
 
 // managedHeld is why every export is held off: a refused managed file may lock otel. It is
@@ -595,7 +620,7 @@ func Main(args []string, stderr io.Writer) int {
 	fmt.Fprintf(stderr, "relay: %s -> %s\n", ln.Addr(), r.Upstream)
 	// The bound port, which differs from the one asked for when that was 0.
 	srv := &http.Server{Handler: r.Handler(ln.Addr().(*net.TCPAddr).Port), ReadTimeout: clientTimeout,
-		ReadHeaderTimeout: clientTimeout}
+		ReadHeaderTimeout: clientTimeout, WriteTimeout: writeTimeout, IdleTimeout: idleTimeout}
 	if err := srv.Serve(ln); err != nil {
 		r.record("stopped serving: " + err.Error())
 		return 1

@@ -6,7 +6,8 @@ import "testing"
 // merge or squash message stamped, an amend or an agent's own trailers duplicated (also when
 // they sit a paragraph above a Co-Authored-By line), a model invented when none was recorded,
 // and a Codex commit credited to the Claude Code session that launched it (Codex inherits
-// CLAUDECODE and CLAUDE_CODE_SESSION_ID, read from a real Codex run's environment). Expected
+// CLAUDECODE and CLAUDE_CODE_SESSION_ID, read from a real Codex run's environment), and a
+// session id carrying a newline that writes a trailer line of its own. Expected
 // messages are git interpret-trailers' own output shape.
 func TestStampMessage(t *testing.T) {
 	claude := map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s-1"}
@@ -25,6 +26,8 @@ func TestStampMessage(t *testing.T) {
 			msg: "fix: thing\n", want: "fix: thing\n"},
 		{name: "a session id without CLAUDECODE", env: map[string]string{"CLAUDE_CODE_SESSION_ID": "s-1"}, source: "message",
 			facts: known, msg: "fix: thing\n", want: "fix: thing\n"},
+		{name: "a session id with a newline injects no trailer", source: "message", facts: known, msg: "fix: thing\n",
+			env: map[string]string{"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "s-1\nAgent-Model: forged"}, want: "fix: thing\n"},
 		{name: "merge", env: claude, source: "merge", facts: known, msg: "Merge branch 'x'\n", want: "Merge branch 'x'\n"},
 		{name: "squash", env: claude, source: "squash", facts: known, msg: "Squashed commit of the following:\n",
 			want: "Squashed commit of the following:\n"},

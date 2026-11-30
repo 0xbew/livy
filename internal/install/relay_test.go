@@ -14,8 +14,9 @@ import (
 )
 
 // Guards: Codex's table naming a relay that is not running (every export lost, nothing
-// said), and a re-install minting a new relay key, which locks out every Codex process
-// already running with the old one.
+// said), a re-install minting a new relay key, which locks out every Codex process
+// already running with the old one, and the key written into a config.toml left 0644,
+// readable by every local user, by the write and by a re-install that writes nothing.
 func TestCodexTableNamesTheRelayOnlyOnceItLoaded(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -25,6 +26,9 @@ func TestCodexTableNamesTheRelayOnlyOnceItLoaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(codex, []byte("model = \"gpt-6\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(codex, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	p := paths{home: home, bin: "/x/.livy/bin/livy", codex: codex}
@@ -52,9 +56,25 @@ func TestCodexTableNamesTheRelayOnlyOnceItLoaded(t *testing.T) {
 	if key == "" || !strings.Contains(string(text), RelayListen) || !strings.Contains(string(text), key) {
 		t.Fatalf("the table does not send to the relay with its key %q:\n%s", key, text)
 	}
+	assertOwnerOnly(t, codex, "after the key was written")
+	if err := os.Chmod(codex, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	again := st
 	if _, bad := codexOtel(p, o, st, &again); bad || relay.ReadKey(filepath.Join(home, ".livy")) != key {
 		t.Error("a re-install changed the relay key")
+	}
+	assertOwnerOnly(t, codex, "after a re-install that found the table in place")
+}
+
+func assertOwnerOnly(t *testing.T, path, when string) {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fi.Mode().Perm(); got != 0o600 {
+		t.Errorf("%s holds the relay key and is %#o %s, want 0600", path, got, when)
 	}
 }
 

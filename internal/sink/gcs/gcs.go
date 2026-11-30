@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -61,6 +62,18 @@ type Sink struct {
 // writerAsIs is the Python tool's writer_sa value for "use the signed-in
 // account as it is", which is not a service account's name.
 const writerAsIs = "active"
+
+// writerName stands in for the writer's address in errors, which are shipped as ledger.error
+// reasons: the address names the cloud project and its domain.
+const writerName = "the writer account"
+
+// address is an address-shaped run. gcloud's stderr and Google's error bodies name the
+// identity a call ran as: the writer, or the engineer's signed-in account.
+var address = regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}`)
+
+// hideAddresses is text from outside Livy (a command's stderr, an HTTP answer) with every
+// address replaced, before it goes into an error.
+func hideAddresses(s string) string { return address.ReplaceAllString(s, "[account]") }
 
 const (
 	defaultEndpoint = "https://storage.googleapis.com"
@@ -199,8 +212,10 @@ func conditionNotMet(body []byte) bool {
 	return true
 }
 
+// short is an HTTP answer's body for an error: addresses hidden before it is cut, so a cut
+// cannot leave part of one.
 func short(b []byte) string {
-	t := strings.Join(strings.Fields(string(b)), " ")
+	t := hideAddresses(strings.Join(strings.Fields(string(b)), " "))
 	if len(t) > 200 {
 		t = t[:200]
 	}
@@ -251,7 +266,7 @@ func (s *Sink) gcloudToken(ctx context.Context) (string, error) {
 	}
 	tok, err := runToken(ctx, args)
 	if err != nil && s.c.WriterSA != "" {
-		return "", fmt.Errorf("could not act as %s: %w", s.c.WriterSA, err)
+		return "", fmt.Errorf("could not act as %s: %w", writerName, err)
 	}
 	return tok, err
 }
@@ -279,13 +294,13 @@ func IDToken(ctx context.Context, c Config, audience string) (string, error) {
 	}
 	tok, err := runToken(ctx, args)
 	if err != nil {
-		return "", fmt.Errorf("could not act as %s: %w", c.WriterSA, err)
+		return "", fmt.Errorf("could not act as %s: %w", writerName, err)
 	}
 	return tok, nil
 }
 
 // runToken runs a command with no stdin (a re-auth prompt must fail, not hang) and returns
-// its trimmed stdout; on failure, the last line of its stderr.
+// its trimmed stdout; on failure, the last line of its stderr, addresses hidden.
 func runToken(ctx context.Context, argv []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, tokenTimeout)
 	defer cancel()
@@ -304,7 +319,7 @@ func runToken(ctx context.Context, argv []string) (string, error) {
 		if why == "" {
 			why = "no token printed"
 		}
-		return "", fmt.Errorf("%s: %s", filepath.Base(argv[0]), why)
+		return "", fmt.Errorf("%s: %s", filepath.Base(argv[0]), hideAddresses(why))
 	}
 	return tok, nil
 }

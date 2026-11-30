@@ -120,11 +120,7 @@ func TestRulesMatchCollectorYAML(t *testing.T) {
 		if m == nil {
 			t.Fatalf("no keep_keys for %s", ctx)
 		}
-		out := map[string]bool{}
-		for _, k := range strings.Split(m[1], ",") {
-			out[strings.Trim(strings.TrimSpace(k), `"`)] = true
-		}
-		return out
+		return keyList(m[1])
 	}
 	deletes := func(sec string) map[string]bool {
 		out := map[string]bool{}
@@ -135,22 +131,32 @@ func TestRulesMatchCollectorYAML(t *testing.T) {
 	}
 	identity := deletes(section("transform/drop-identity"))
 	foreign := section("transform/foreign-content")
-	for name, c := range map[string]struct{ yaml, go_ map[string]bool }{
+	lists := map[string]ruleList{
 		"identity keys":      {identity, identityKeys},
-		"log content":        {deletes(section("transform/drop-log-content")), logContent},
-		"span content":       {deletes(section("transform/drop-span-content")), spanContent},
 		"foreign log keep":   {keepIn(section("transform/codex-allowlist"), "log"), foreignLogKeep},
 		"foreign span keep":  {keepIn(foreign, "span"), foreignSpanKeep},
 		"foreign event keep": {keepIn(foreign, "spanevent"), foreignEventKeep},
 		"foreign point keep": {keepIn(foreign, "datapoint"), foreignPointKeep},
 		"exemplar keep":      {keepIn(foreign, "exemplar"), foreignPointKeep},
-	} {
+	}
+	claude := section("transform/claude-allowlist")
+	claudeLists := regexp.MustCompile(`keep_keys\((?:filtered_)?attributes, \[(.*?)\]\)`).FindAllStringSubmatch(claude, -1)
+	// Two per statement list (before and after flatten): one list shared by log records, data
+	// points, spans and span events, one for exemplars' filtered_attributes.
+	if len(claudeLists) != 4 || strings.Count(claude, "flatten(") != 2 {
+		t.Errorf("transform/claude-allowlist: %d keep_keys and %d flatten, want 4 and 2",
+			len(claudeLists), strings.Count(claude, "flatten("))
+	}
+	for i, m := range claudeLists {
+		lists[fmt.Sprintf("claude keep #%d", i+1)] = ruleList{keyList(m[1]), claudeKeep}
+	}
+	for name, c := range lists {
 		for k := range c.yaml {
-			if !c.go_[k] {
+			if !c.rules[k] {
 				t.Errorf("%s: %q is in collector.yaml, not in rules.go", name, k)
 			}
 		}
-		for k := range c.go_ {
+		for k := range c.rules {
 			if !c.yaml[k] {
 				t.Errorf("%s: %q is in rules.go, not in collector.yaml", name, k)
 			}
@@ -160,7 +166,31 @@ func TestRulesMatchCollectorYAML(t *testing.T) {
 		identityPrefix.String() != `^(user|enduser|host|process)\.` {
 		t.Error("identity prefix differs from collector.yaml")
 	}
+	if !strings.Contains(claude, strings.ReplaceAll(claudeBody.String(), `\`, `\\`)) {
+		t.Error("the Claude Code log body pattern differs from collector.yaml")
+	}
+	// The collector flattens a nested value into "key.child" names before its second keep_keys,
+	// so a kept key that prefixes another would let a nested child through under that name.
+	for a := range claudeKeep {
+		for b := range claudeKeep {
+			if strings.HasPrefix(b, a+".") {
+				t.Errorf("claude keep: %q prefixes %q, so a value nested in %q survives the collector", a, b, a)
+			}
+		}
+	}
 	if !strings.Contains(y, `name != "`+claudeEventKeep+`"`) {
 		t.Error("the Claude Code span event kept differs from collector.yaml")
 	}
+}
+
+// ruleList is one list of keys as collector.yaml has it and as rules.go has it.
+type ruleList struct{ yaml, rules map[string]bool }
+
+// keyList reads the quoted, comma-separated keys of an OTTL list.
+func keyList(s string) map[string]bool {
+	out := map[string]bool{}
+	for k := range strings.SplitSeq(s, ",") {
+		out[strings.Trim(strings.TrimSpace(k), `"`)] = true
+	}
+	return out
 }

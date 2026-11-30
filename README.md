@@ -177,7 +177,8 @@ wins, and a re-install keeps the sink already recorded. `livy doctor` shows it a
 
 Highest first: an admin's managed file, then `LIVY_*` environment variables, then
 `~/.livy/config.json`, then built-in defaults. A key the managed file sets cannot be
-changed by a lower layer, and a managed `sink` key locks the whole `sink` section. A managed
+changed by a lower layer, and a managed key under `sink`, `prompts.sink` or `denylist` locks
+that whole section (a managed `sink` key locks `prompts.sink` too). A managed
 file that sets one of `scope.orgs` and `scope.repos` decides both: the other key from a lower
 layer is ignored, as it would widen what the admin scoped.
 

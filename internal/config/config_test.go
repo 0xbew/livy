@@ -37,23 +37,28 @@ func TestResolvePrecedenceAndLocks(t *testing.T) {
 	}
 }
 
-// A managed key anywhere under sink locks the whole sink section: no lower layer may
-// redirect where data goes, even through a sink key the managed file does not set.
+// A managed key anywhere under sink or denylist locks that whole section: no lower layer may
+// redirect where data goes, or which names are scrubbed and what command fetches them, even
+// through a key the managed file does not set.
 func TestManagedSinkLocksTheWholeSection(t *testing.T) {
-	// Guards: a user pointing a managed install's uploads at their own bucket or endpoint.
-	managed := map[string]any{"sink.type": "gcs"}
+	// Guards: a user pointing a managed install's uploads at their own bucket or endpoint, or its
+	// denylist at their own copy or source.
+	managed := map[string]any{"sink.type": "gcs", "denylist.path": "/etc/livy/denylist.json"}
 	env := map[string]any{"sink.bucket": "mine", "otel.endpoint": "https://e.example.test"}
 	user := map[string]any{"sink.type": "gcs", "sink.writer_sa": "me@example.test", "sink.dir": "/tmp/x"}
+	user["denylist.source.bucket"] = "mine"
 	got := Resolve(managed, env, user, map[string]any{"sink.dir": "/var/livy"})
 	want := map[string]Setting{
 		"sink.type":     {"gcs", Managed},
+		"denylist.path": {"/etc/livy/denylist.json", Managed},
 		"sink.dir":      {"/var/livy", Defaults}, // defaults are ours, never an attempt to redirect
 		"otel.endpoint": {"https://e.example.test", Env},
 	}
 	if !reflect.DeepEqual(got.Settings, want) {
 		t.Errorf("settings:\n got %v\nwant %v", got.Settings, want)
 	}
-	wantLocked := []Override{{"sink.bucket", Env, "sink"}, {"sink.dir", User, "sink"}, {"sink.writer_sa", User, "sink"}}
+	wantLocked := []Override{{"denylist.source.bucket", User, "denylist"}, {"sink.bucket", Env, "sink"},
+		{"sink.dir", User, "sink"}, {"sink.writer_sa", User, "sink"}}
 	if !reflect.DeepEqual(got.Locked, wantLocked) {
 		t.Errorf("locked: got %v, want %v", got.Locked, wantLocked)
 	}
@@ -202,15 +207,19 @@ func TestManagedSinkLocksPromptsSinkToo(t *testing.T) {
 }
 
 // A managed file that is there but cannot be read or parsed may lock any key, so no lower
-// layer may set scope, a sink or otel while it is refused; every other key still resolves.
+// layer may set scope, a sink, otel or the denylist while it is refused; every other key still
+// resolves.
 func TestAnUnusableManagedFileHoldsScopeAndSinkClosed(t *testing.T) {
 	// Guards: an admin's managed.json that fails to parse or read being dropped, so a user's or
 	// the environment's scope.orgs widened what is recorded and their sink took the uploads, and
-	// their otel.destination turned on an OTEL export the admin's file may have turned off.
+	// their otel.destination turned on an OTEL export the admin's file may have turned off, and
+	// their denylist.source fetched names from a place the admin's file never named.
 	user := []byte(`{"scope":{"orgs":["mine"],"hosts":["git.example"]},"sink":{"type":"local","path":"/tmp/mine"},` +
 		`"prompts":{"sink":{"type":"local","path":"/tmp/prompts"}},"otel":{"destination":"collector",` +
-		`"endpoint":"https://mine.example"},"content":"labels"}`)
-	env := []string{"LIVY_SCOPE_ORGS=envorg", "LIVY_SINK_BUCKET=envbucket", "LIVY_OTEL_DESTINATION=sink"}
+		`"endpoint":"https://mine.example"},"denylist":{"source":{"type":"gcs","bucket":"mine"}},` +
+		`"content":"labels"}`)
+	env := []string{"LIVY_SCOPE_ORGS=envorg", "LIVY_SINK_BUCKET=envbucket", "LIVY_OTEL_DESTINATION=sink",
+		"LIVY_DENYLIST_PATH=/tmp/mine.json"}
 	cases := []struct {
 		name       string
 		managed    []byte

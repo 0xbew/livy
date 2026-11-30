@@ -32,8 +32,10 @@ func TestDrainCopiesTheGitSinkIntoTheConfiguredSink(t *testing.T) {
 	writeConfig(t, home, `{"drain": {"source": {"type": "git", "remote": "`+repo+`"}}, "sink": {"type": "local", "path": "`+out+`"}}`)
 	good := []byte(`{"event":"turn.ended","repo":"acme/w","schema_version":1,"ts":"2026-11-01T22:00:00Z"}` + "\n")
 	bad := []byte(`{"event":"turn.ended","repo":"acme/w","schema_version":1,"ts":"2026-11-01T22:00:00Z","planted":1}` + "\n")
+	bad2 := []byte(`{"event":"turn.ended","repo":"acme/w","schema_version":1,"ts":"2026-11-01T22:00:00Z","planted":2}` + "\n")
 	goodKey := pushSegment(t, repo, good, "orb-user")
 	badKey := pushSegment(t, repo, bad, "orb-user")
+	badKey2 := pushSegment(t, repo, bad2, "orb-user")
 
 	sinkFor := func() (Sink, error) { return FromSettings(hook.Settings()) }
 	var stderr bytes.Buffer
@@ -47,8 +49,8 @@ func TestDrainCopiesTheGitSinkIntoTheConfiguredSink(t *testing.T) {
 		t.Errorf("the malformed segment %s reached the sink", badKey)
 	}
 	errs := ledgerErrors(t)
-	if len(errs) != 1 || !strings.Contains(errs[0], badKey) {
-		t.Errorf("ledger.error lines = %q, want one naming %s", errs, badKey)
+	if len(errs) != 1 || !strings.Contains(errs[0], badKey) || !strings.Contains(errs[0], badKey2) {
+		t.Errorf("ledger.error lines = %q, want one naming both %s and %s", errs, badKey, badKey2)
 	}
 
 	stderr.Reset()

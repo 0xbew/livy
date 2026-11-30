@@ -17,7 +17,6 @@ import (
 	"github.com/0xbew/livy/internal/event"
 	"github.com/0xbew/livy/internal/keyspace"
 	"github.com/0xbew/livy/internal/ledger"
-	"github.com/0xbew/livy/internal/ledgerjson"
 	"github.com/0xbew/livy/internal/plainname"
 	"github.com/0xbew/livy/internal/pytext"
 )
@@ -228,15 +227,7 @@ func encode(rec map[string]any) ([]byte, bool) {
 			return nil, false
 		}
 	}
-	raw, err := ledgerjson.Marshal(rec)
-	if err != nil {
-		return nil, false
-	}
-	e, err := event.Decode(raw)
-	if err != nil {
-		return nil, false
-	}
-	line, err := e.Encode()
+	line, err := event.Line(rec)
 	return line, err == nil
 }
 

@@ -348,18 +348,54 @@ func eachScope(res map[string]any, scopes, items string, fn func(map[string]any)
 
 func identity(k string) bool { return !identityPrefix.MatchString(k) && !identityKeys[k] }
 
+func claudeKey(k string) bool { return identity(k) && claudeKeep[k] }
+
 func redactLog(rec map[string]any, claude bool) error {
-	keep := func(k string) bool { return identity(k) && !logContent[k] }
+	keep := claudeKey
 	if !claude {
-		keep = func(k string) bool { return identity(k) && !logContent[k] && foreignLogKeep[k] }
-		if _, has := rec["body"]; has {
-			rec["body"] = map[string]any{"stringValue": ""}
-		}
+		keep = func(k string) bool { return identity(k) && foreignLogKeep[k] }
+	}
+	if body, has := rec["body"]; has && (!claude || !isEventName(body)) {
+		rec["body"] = map[string]any{"stringValue": ""}
 	}
 	if err := nested(rec["body"], keep); err != nil {
 		return err
 	}
-	return attrs(rec, "attributes", keep)
+	return recordAttrs(rec, "attributes", keep, claude)
+}
+
+// isEventName reports whether a log body is a string holding a Claude Code event name.
+func isEventName(body any) bool {
+	v, _ := body.(map[string]any)
+	s, ok := v["stringValue"].(string)
+	return ok && len(v) == 1 && claudeBody.MatchString(s)
+}
+
+// recordAttrs keeps the attributes of o[field] that pass keep. A Claude Code attribute must
+// also hold a single value: the collector flattens a list or key-value list into
+// "key.child" names, which its allowlist never holds.
+func recordAttrs(o map[string]any, field string, keep func(string) bool, claude bool) error {
+	if err := attrs(o, field, keep); err != nil || !claude {
+		return err
+	}
+	l, _ := o[field].([]any)
+	if l == nil {
+		return nil
+	}
+	out := make([]any, 0, len(l))
+	for _, kv := range l {
+		m, _ := kv.(map[string]any)
+		v, _ := m["value"].(map[string]any)
+		if _, isList := v["arrayValue"]; isList {
+			continue
+		}
+		if _, isKV := v["kvlistValue"]; isKV {
+			continue
+		}
+		out = append(out, kv)
+	}
+	o[field] = out
+	return nil
 }
 
 // eachObject calls fn on each item of the list v, pruned to kind's fields; an item that is
@@ -383,11 +419,11 @@ func eachObject(v any, kind string, fn func(map[string]any) error) error {
 }
 
 func redactMetric(m map[string]any, claude bool) error {
-	keep := identity
+	keep := claudeKey
 	if !claude {
 		keep = func(k string) bool { return identity(k) && foreignPointKeep[k] }
 	}
-	if err := attrs(m, "metadata", keep); err != nil {
+	if err := recordAttrs(m, "metadata", keep, claude); err != nil {
 		return err
 	}
 	for _, kind := range []string{"gauge", "sum", "histogram", "exponentialHistogram", "summary"} {
@@ -401,7 +437,7 @@ func redactMetric(m map[string]any, claude bool) error {
 		}
 		prune(body, kind)
 		err := eachObject(body["dataPoints"], "dataPoints", func(pm map[string]any) error {
-			return redactPoint(pm, keep)
+			return redactPoint(pm, keep, claude)
 		})
 		if err != nil {
 			return err
@@ -410,21 +446,21 @@ func redactMetric(m map[string]any, claude bool) error {
 	return nil
 }
 
-func redactPoint(pm map[string]any, keep func(string) bool) error {
-	if err := attrs(pm, "attributes", keep); err != nil {
+func redactPoint(pm map[string]any, keep func(string) bool, claude bool) error {
+	if err := recordAttrs(pm, "attributes", keep, claude); err != nil {
 		return err
 	}
 	return eachObject(pm["exemplars"], "exemplars", func(em map[string]any) error {
-		return attrs(em, "filteredAttributes", keep)
+		return recordAttrs(em, "filteredAttributes", keep, claude)
 	})
 }
 
 func redactSpan(s map[string]any, claude bool) error {
-	keep := func(k string) bool { return identity(k) && !spanContent[k] }
+	keep := claudeKey
 	if !claude {
-		keep = func(k string) bool { return identity(k) && !spanContent[k] && foreignSpanKeep[k] }
+		keep = func(k string) bool { return identity(k) && foreignSpanKeep[k] }
 	}
-	if err := attrs(s, "attributes", keep); err != nil {
+	if err := recordAttrs(s, "attributes", keep, claude); err != nil {
 		return err
 	}
 	if v, has := s["status"]; has {
@@ -439,7 +475,7 @@ func redactSpan(s map[string]any, claude bool) error {
 	}
 	// Link attributes, which the collector cannot reach: Livy holds them to the span's rules.
 	err := eachObject(s["links"], "links", func(lm map[string]any) error {
-		return attrs(lm, "attributes", keep)
+		return recordAttrs(lm, "attributes", keep, claude)
 	})
 	if err != nil {
 		return err
@@ -465,14 +501,14 @@ func redactEvents(s map[string]any, claude bool) error {
 		if claude && name != claudeEventKeep {
 			continue
 		}
-		ekeep := identity
+		ekeep := claudeKey
 		if !claude {
 			if !eventName.MatchString(name) {
 				em["name"] = "event"
 			}
 			ekeep = func(k string) bool { return identity(k) && foreignEventKeep[k] }
 		}
-		if err := attrs(em, "attributes", ekeep); err != nil {
+		if err := recordAttrs(em, "attributes", ekeep, claude); err != nil {
 			return err
 		}
 		kept = append(kept, em)

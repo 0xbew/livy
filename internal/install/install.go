@@ -538,14 +538,26 @@ func (r *installRun) claudeCode() {
 		next.Env, next.HeadersHelper, next.RelayKeyEnv = nil, "", nil
 	}
 	next.CreatedSettings = created || r.prev.CreatedSettings
+	r.saveSettings(settings, rawSettings, string(before) == string(encode(settings)) && !created, next)
+}
+
+// saveSettings writes the user settings file, owner-only when it holds the relay key (as
+// --otel-around-managed writes it); r.st takes next once the file holding it is written.
+func (r *installRun) saveSettings(settings *object, raw []byte, unchanged bool, next State) {
+	keyed := holdsRelayKey(settings)
 	switch {
-	case string(before) == string(encode(settings)) && !created:
+	case unchanged:
 		r.say("claude code: hooks already in place in %s", r.p.settings)
 		r.st = next
+		if keyed && !r.o.dry {
+			if err := ownerOnly(r.p.settings); err != nil {
+				r.fail("claude code: %v", err)
+			}
+		}
 	case r.o.dry:
 		r.say("claude code: would update %s", r.p.settings)
 	default:
-		if err := writeFileAtomic(r.p.settings, encodeLike(rawSettings, settings), 0o600); err != nil {
+		if err := writeKeyed(r.p.settings, encodeLike(raw, settings), keyed); err != nil {
 			r.fail("claude code: could not write %s: %v", r.p.settings, err)
 		} else {
 			r.say("claude code: hooks written to %s", r.p.settings)
@@ -1108,22 +1120,27 @@ func codexDirect(p paths, o options, text string) (string, bool) {
 		return "codex: would write the [otel] table in " + p.codex + note, false
 	}
 	if auth != "" && !o.dry {
-		// A file holding a secret is 0600 before the secret is in it, and stays so.
-		real := p.codex
-		if r, err := filepath.EvalSymlinks(p.codex); err == nil {
-			real = r
-		}
-		if err := os.Chmod(real, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Sprintf("codex: could not make %s 0600 (%v); the header was not written", p.codex, err), true
+		// A table already holding the header is made owner-only too, though not rewritten.
+		if err := ownerOnly(p.codex); err != nil {
+			return "codex: " + err.Error(), true
 		}
 	}
 	if want == text {
 		return "codex: already exporting to " + o.otel, false
 	}
-	if err := writeFileAtomic(p.codex, []byte(want), 0o600); err != nil {
+	if err := writeKeyed(p.codex, []byte(want), auth != ""); err != nil {
 		return fmt.Sprintf("codex: could not write %s: %v", p.codex, err), true
 	}
 	return "codex: wrote the [otel] table in " + p.codex + note, false
+}
+
+// writeKeyed writes a config file we edit, through writeSecretFile when keyed says the body
+// carries a key.
+func writeKeyed(path string, body []byte, keyed bool) error {
+	if keyed {
+		return writeSecretFile(path, body)
+	}
+	return writeFileAtomic(path, body, secretMode)
 }
 
 // codexRelay loads the relay's service, then points Codex's table at it with the relay key,
@@ -1159,13 +1176,15 @@ func codexRelay(p paths, o options, prev State, st *State, kind, text string) (s
 	st.CodexRelay = sched
 	want := withCodexBlock(text, codexBlock("http://"+RelayListen, relay.KeyHeader, key, handleFor(o), codexSignals(o)))
 	if want == text {
+		if err := ownerOnly(p.codex); err != nil {
+			return "codex: " + err.Error(), true
+		}
 		if prev.CodexRelaySince == "" {
 			st.CodexRelaySince = clock.Now().UTC().Format(time.RFC3339)
 		}
 		return "codex: already exporting through the Codex relay (" + kind + ") to " + o.otel, false
 	}
-	// The table carries the relay key: never group or world readable.
-	if err := writeFileAtomic(p.codex, []byte(want), 0o600); err != nil {
+	if err := writeSecretFile(p.codex, []byte(want)); err != nil {
 		return fmt.Sprintf("codex: could not write %s: %v", p.codex, err), true
 	}
 	st.CodexRelaySince = clock.Now().UTC().Format(time.RFC3339)
@@ -1509,18 +1528,50 @@ func guessSchedule(home string) Schedule {
 	return Schedule{Kind: "cron"}
 }
 
-// writeFileAtomic writes through one fixed temp name beside path and renames it in place.
+// secretMode is the mode of every file that holds a key: readable by its owner alone.
+const secretMode os.FileMode = 0o600
+
+// writeFileAtomic writes a file that holds no secret, keeping the mode an existing one has:
+// that mode is the person's choice. A file carrying a key goes through writeSecretFile.
 func writeFileAtomic(path string, body []byte, mode os.FileMode) error {
+	if st, err := os.Stat(path); err == nil {
+		mode = st.Mode().Perm()
+	}
+	return replaceFile(path, body, mode)
+}
+
+// writeSecretFile writes a file whose body carries a key. The file is made owner-only before
+// the key lands in it and stays so, whatever mode it had; when it cannot be, nothing is written.
+func writeSecretFile(path string, body []byte) error {
+	if err := ownerOnly(path); err != nil {
+		return err
+	}
+	return replaceFile(path, body, secretMode)
+}
+
+// ownerOnly makes an existing file, or a symlink's target, owner-only. A file not there yet
+// is fine: writeSecretFile creates it so.
+func ownerOnly(path string) error {
+	if err := os.Chmod(path, secretMode); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("could not make %s readable only by you (0600): %w", path, err)
+	}
+	return nil
+}
+
+// replaceFile writes through one fixed temp name beside path and renames it in place.
+func replaceFile(path string, body []byte, mode os.FileMode) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real // a dotfiles symlink stays a symlink; its target is written
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if st, err := os.Stat(path); err == nil {
-		mode = st.Mode().Perm()
-	}
 	tmp := path + ".livy-tmp"
+	// A temp file left by a write that died keeps its own mode through os.WriteFile, and
+	// would hold the new body under it until the chmod below.
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("remove a leftover temp file: %w", err)
+	}
 	if err := os.WriteFile(tmp, body, mode); err != nil {
 		os.Remove(tmp)
 		return err
@@ -1534,6 +1585,16 @@ func writeFileAtomic(path string, body []byte, mode os.FileMode) error {
 		return err
 	}
 	return nil
+}
+
+// RecordedCodexConfig is the Codex config install recorded, or the default one when no
+// install record names it (install.json missing, or written before it recorded the path).
+func RecordedCodexConfig() string {
+	p := where()
+	if st := loadState(p.statePath); st.CodexConfig != "" {
+		return st.CodexConfig
+	}
+	return p.codex
 }
 
 // Recorded is what the last install wrote, and the Claude Code settings file it used.

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/0xbew/livy/internal/oldnames"
@@ -113,5 +114,28 @@ func TestGcloudOverrideIsTheOnlyGcloudTried(t *testing.T) {
 	}
 	if _, err := os.Stat(otherArgs); err != nil {
 		t.Errorf("%s was not the gcloud that ran", override)
+	}
+}
+
+// Guards: an upload failure's reason is shipped as a ledger.error, and it named the writer's
+// address twice (Livy's "could not act as" and gcloud's impersonation warning, the last
+// stderr line when gcloud is killed mid-mint), so the reason shipped the cloud project and
+// its domain. The stderr line is the shape real gcloud printed in those reasons.
+func TestUploadFailureNamesNoAccount(t *testing.T) {
+	const writer = "writer@example-project.iam.gserviceaccount.com"
+	dir := t.TempDir()
+	g := filepath.Join(dir, "gcloud")
+	script := "#!/bin/sh\necho 'WARNING: This command is using service account impersonation. " +
+		"All API calls will be executed as [" + writer + "].' >&2\nexit 1\n"
+	if err := os.WriteFile(g, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{Bucket: "b", Auth: "gcloud", Gcloud: g, WriterSA: writer, Account: "dev@example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Put(context.Background(), "k.jsonl.gz", []byte("x"))
+	if err == nil || !strings.Contains(err.Error(), "could not act as") || strings.Contains(err.Error(), "@") {
+		t.Errorf("Put with a writer gcloud cannot act as = %v; want the act-as failure naming no address", err)
 	}
 }

@@ -22,9 +22,6 @@ func NewSource(c Config) (*Source, error) {
 	return &Source{s: s}, nil
 }
 
-// URL names a file in the repository, for messages.
-func (src *Source) URL(key string) string { return src.s.URL(key) }
-
 // Fetch brings the branch's tip into the clone and returns its commit; "" when the branch does
 // not exist yet (no orb has pushed).
 func (src *Source) Fetch(ctx context.Context) (string, error) {

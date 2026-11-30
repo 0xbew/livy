@@ -1,8 +1,9 @@
 // Package config resolves Livy's settings from four layers, highest first: managed
 // (an admin's file users cannot override), env (LIVY_*, plus the old names in
 // package oldnames), user (~/.livy/config.json), and built-in defaults. A key
-// the managed layer sets is locked, and a managed key under sink locks the whole sink
-// section: a lower layer that tries to change a locked key is ignored and named. DESIGN §3.
+// the managed layer sets is locked, and a managed key under sink, prompts.sink or denylist
+// locks that whole section: a lower layer that tries to change a locked key is ignored and
+// named. DESIGN §3.
 package config
 
 import (
@@ -51,7 +52,7 @@ type Inputs struct {
 // A refused file contributes nothing; the caller reports each Refused entry (doctor, and
 // a ledger.error from the hooks, which still exit 0). A managed file that is there and is
 // refused (unreadable or malformed) may lock any key, so while it is, no lower layer sets a
-// scope, sink or otel key: ManagedUnusable is set and those keys are held closed.
+// scope, sink, otel or denylist key: ManagedUnusable is set and those keys are held closed.
 func Load(in Inputs) Resolved {
 	var refused []Problem
 	if in.ManagedErr != nil {
@@ -88,8 +89,8 @@ func Load(in Inputs) Resolved {
 // unusableManaged is the Lock of a key held back because the managed file is refused.
 const unusableManaged = "(refused managed file)"
 
-// holdClosed drops the scope, sink and otel keys from one lower layer's values, recording each
-// as an Override: a refused managed file may have locked any of them.
+// holdClosed drops the scope, sink, otel and denylist keys from one lower layer's values,
+// recording each as an Override: a refused managed file may have locked any of them.
 func holdClosed(values map[string]any, layer string, held []Override) (map[string]any, []Override) {
 	kept := map[string]any{}
 	for k, v := range values {
@@ -106,8 +107,8 @@ func holdClosed(values map[string]any, layer string, held []Override) (map[strin
 func (p Problem) String() string {
 	if p.Layer == Managed {
 		return fmt.Sprintf("managed config file refused (%v); until it is fixed no repository is in scope, nothing "+
-			"is uploaded and no OTEL is exported, as it may lock scope, sink and otel; other settings come from env, "+
-			"user and defaults", p.Err)
+			"is uploaded, no OTEL is exported and the denylist is the data folder's copy, not refreshed, as it may "+
+			"lock scope, sink, otel and denylist; other settings come from env, user and defaults", p.Err)
 	}
 	return fmt.Sprintf("%s config file refused (%v); settings come from managed, env and defaults", p.Layer, p.Err)
 }
@@ -151,8 +152,8 @@ type Resolved struct {
 	Settings map[string]Setting
 	Locked   []Override // sorted by key, then layer
 	Refused  []Problem  // layer files refused as a whole, managed first
-	// ManagedUnusable is a managed file that is there and refused: scope, sink and otel keys
-	// are held closed, so a caller must not fall back to another source for them.
+	// ManagedUnusable is a managed file that is there and refused: scope, sink, otel and denylist
+	// keys are held closed, so a caller must not fall back to another source for them.
 	ManagedUnusable bool
 }
 
@@ -190,13 +191,14 @@ const scopeSection = "scope"
 // refused.
 const otelSection = "otel"
 
-// sinkSections are the sections the managed layer locks whole: the ledger's sink and the
-// prompt text's.
-var sinkSections = []string{sinkSection, "prompts.sink"}
+// wholeSections are the sections the managed layer locks whole: the ledger's sink, the prompt
+// text's, and the denylist, whose path and source decide which names are scrubbed and which
+// command fetches them.
+var wholeSections = []string{sinkSection, "prompts.sink", "denylist"}
 
-// lockedSection is the sink section k belongs to, "" for any other key.
+// lockedSection is the whole-locked section k belongs to, "" for any other key.
 func lockedSection(k string) string {
-	for _, s := range sinkSections {
+	for _, s := range wholeSections {
 		if strings.HasPrefix(k, s+".") {
 			return s
 		}
@@ -206,10 +208,10 @@ func lockedSection(k string) string {
 
 // Resolve merges flattened layers (dotted key -> value) by precedence.
 func Resolve(managed, env, user, defaults map[string]any) Resolved {
-	sinkLocked := map[string]bool{}
+	sectionLocked := map[string]bool{}
 	for k := range managed {
 		if s := lockedSection(k); s != "" {
-			sinkLocked[s] = true
+			sectionLocked[s] = true
 		}
 	}
 	out := Resolved{Settings: map[string]Setting{}}
@@ -221,7 +223,7 @@ func Resolve(managed, env, user, defaults map[string]any) Resolved {
 		values map[string]any
 	}{{User, user}, {Env, env}} {
 		for k, v := range l.values {
-			out.layerValue(k, v, l.name, managed, sinkLocked)
+			out.layerValue(k, v, l.name, managed, sectionLocked)
 		}
 	}
 	for k, v := range managed {
@@ -241,14 +243,14 @@ func sortOverrides(o []Override) {
 
 // layerValue sets one user or env value, or records it as overridden when the managed file
 // sets that key or locks its section.
-func (out *Resolved) layerValue(k string, v any, layer string, managed map[string]any, sinkLocked map[string]bool) {
+func (out *Resolved) layerValue(k string, v any, layer string, managed map[string]any, sectionLocked map[string]bool) {
 	if mv, ok := managed[k]; ok {
 		if !reflect.DeepEqual(v, mv) {
 			out.Locked = append(out.Locked, Override{k, layer, k})
 		}
 		return
 	}
-	if lock := lockingSection(k, sinkLocked); lock != "" {
+	if lock := lockingSection(k, sectionLocked); lock != "" {
 		out.Locked = append(out.Locked, Override{k, layer, lock})
 		return
 	}
@@ -256,16 +258,16 @@ func (out *Resolved) layerValue(k string, v any, layer string, managed map[strin
 }
 
 // lockingSection is the managed section that locks key k, or "".
-func lockingSection(k string, sinkLocked map[string]bool) string {
+func lockingSection(k string, sectionLocked map[string]bool) string {
 	s := lockedSection(k)
 	if s == "" {
 		return ""
 	}
 	// The policy that says where the ledger goes also says where prompt text goes.
-	if !sinkLocked[s] && (s != "prompts.sink" || !sinkLocked[sinkSection]) {
+	if !sectionLocked[s] && (s != "prompts.sink" || !sectionLocked[sinkSection]) {
 		return ""
 	}
-	if !sinkLocked[s] {
+	if !sectionLocked[s] {
 		return sinkSection
 	}
 	return s

@@ -10,6 +10,7 @@ import (
 	"github.com/0xbew/scrub"
 
 	"github.com/0xbew/livy/internal/config"
+	"github.com/0xbew/livy/internal/pathless"
 )
 
 // Doctor's statuses (the same words as internal/doctor's).
@@ -44,7 +45,7 @@ func Check(res config.Resolved, dataDir string, now time.Time) (status, detail s
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return StatusFail, fmt.Sprintf("%s cannot be read (%s)", shown, pathless(err))
+		return StatusFail, fmt.Sprintf("%s cannot be read (%s)", shown, pathless.Error(err))
 	}
 	var problems []string
 	if perm := info.Mode().Perm(); perm&0o077 != 0 {

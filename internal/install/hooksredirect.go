@@ -99,9 +99,12 @@ func wrapperBody(name, trackedRel string, c hookCmd) string {
 		"L=" + shellQuote(c.bin) + "\n[ -x \"$L\" ] && \"$L\" git " + name + " \"$@\" >/dev/null 2>&1\nexit $rc\n"
 }
 
+// redirectsRoot holds one wrapper folder per redirected repo.
+func redirectsRoot(home string) string { return filepath.Join(home, ".livy", "githooks") }
+
 func redirectDir(home, repo string) string {
 	sum := sha256.Sum256([]byte(repo))
-	return filepath.Join(home, ".livy", "githooks", hex.EncodeToString(sum[:])[:12])
+	return filepath.Join(redirectsRoot(home), hex.EncodeToString(sum[:])[:12])
 }
 
 // gitDirOut runs git against a git dir directly, so it works after every checkout of the repo
@@ -203,7 +206,7 @@ func removeRedirect(r hookRedirect, dry bool) (string, bool) {
 // wrapper folders although no record says so (a lost state file).
 func routedThroughLivy(repo, home string) bool {
 	cur, ok := localHooksPath(commonDir(repo))
-	return ok && filepath.Dir(cur) == filepath.Join(home, ".livy", "githooks")
+	return ok && filepath.Dir(cur) == redirectsRoot(home)
 }
 
 // RedirectProblems is what has stopped one of the recorded redirects covering its repo since

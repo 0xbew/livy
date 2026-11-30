@@ -3,7 +3,7 @@ package otelredact
 import "regexp"
 
 // The rules deploy/otel/collector.yaml applies, as data: one list per decision, so the
-// collector and Livy's own receiver remove the same things. rules_test.go reads
+// collector and Livy's own receiver remove the same things. redact_test.go reads
 // collector.yaml and fails when the two drift apart.
 
 const claudeService = "claude-code"
@@ -13,14 +13,48 @@ var (
 	identityPrefix = regexp.MustCompile(`^(user|enduser|host|process)\.`)
 	identityKeys   = keySet("organization.id", "identity.source", "workspace.host_paths", "cwd")
 
-	// Claude Code's log content, sent only when a content flag is on; error is free text.
-	logContent = keySet("prompt", "prompt_text", "response", "tool_parameters", "tool_input", "body",
-		"body_ref", "system_prompt", "error")
+	// Claude Code's attributes kept on log records, data points, exemplars, spans, span events and
+	// span links: the keys real Claude Code exports and documents, without free text (prompts,
+	// responses, tool input and parameters, error messages, paths, commands, raw bodies) or a
+	// program path (bash_argv0). A key Claude Code adds later is dropped until it is listed here.
+	claudeKeep = keySet(
+		"additional_context_chars", "agent.name", "agent.source", "agent_id", "agent_path_count", "agent_type",
+		"anthropic.custom_base_url", "anthropic.mcp.server.name", "anthropic.plan", "anthropic.provider",
+		"app.entrypoint", "app.version", "appearance_id", "artifacts_deleted", "attempt", "bash_command_class",
+		"body_length", "body_truncated", "cache_creation_1h_tokens", "cache_creation_5m_tokens",
+		"cache_creation_tokens", "cache_read_tokens", "ccr.session.id", "classifier_verdict", "client_request_id",
+		"command_name", "command_path_count", "command_source", "cost_usd", "cost_usd_micros", "decision",
+		"decision_source", "decision_type", "delivery.mode", "duration_ms", "effort", "enabled_via",
+		"enabled_via_override", "engineer.handle", "error.type", "error_class", "error_code", "error_count",
+		"error_type", "event.name", "event.sequence", "event.timestamp", "event_origin", "event_origin_server",
+		"event_type", "files_past_cutoff", "files_retained_fresh", "final_model", "first_content_ms",
+		"gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model",
+		"gen_ai.response.id", "gen_ai.response.model", "gen_ai.system", "gen_ai.tool.call.id", "gen_ai.tool.name",
+		"gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_write.input_tokens",
+		"gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "has_category", "has_explanation", "has_hooks",
+		"has_mcp", "history_entries_pruned", "hook_event", "hook_name", "hook_source", "hook_type",
+		"host_owned_mcp", "initial_user_message_chars", "input_tokens", "interaction.duration_ms",
+		"interaction.sequence", "invocation_trigger", "is_async", "is_built_in", "is_plugin", "language",
+		"link.type", "llm_request.context", "managed_only", "managed_settings.helper.applied",
+		"managed_settings.helper.state", "managed_settings.source_behavior", "managed_settings.trigger",
+		"marketplace.name", "mcp_server.name", "mcp_server_scope", "mcp_tool.name", "mention_type", "message.id",
+		"message.uuid", "model", "model_swapped", "num_blocking", "num_cancelled", "num_hooks",
+		"num_non_blocking_error", "num_outputs_persisted", "num_success", "output_tokens", "parent.source",
+		"parent_agent_id", "period_days", "permission_mode", "plugin.name", "plugin.scope", "plugin_id_hash",
+		"post_tokens", "pre_tokens", "prompt.id", "prompt_length", "query_source", "query_source_safe",
+		"queued_sends", "request_body_id", "request_id", "response.has_tool_call", "response_length", "result",
+		"result_tokens", "safe_mode", "server_fallback_hop", "server_scope", "session.id", "session_files_deleted",
+		"skill.name", "skill.source", "skill_path_count", "source", "span.type", "speed", "start_type", "status",
+		"status_code", "stdout_chars", "stop_reason", "success", "survey_type", "system_message_chars",
+		"terminal.type", "tool_input_size_bytes", "tool_name", "tool_name_safe", "tool_result_size_bytes",
+		"tool_source", "tool_use_id", "total_duration_ms", "total_tokens", "total_tool_uses",
+		"transcripts_deleted", "transcripts_exempted_desktop", "transport_type", "trigger", "ttft_ms", "type",
+		"used_default", "user_prompt_length", "vcs.provider.name", "vcs.ref.head.revision", "vcs.ref.head.type",
+		"workflow.run_id",
+	)
 
-	// Claude Code's span content attributes, and free error text on any span.
-	spanContent = keySet("user_prompt", "new_context", "system_reminders", "system_prompt_preview",
-		"user_system_prompt", "response.model_output", "tool_input", "file_path", "full_command",
-		"hook_definitions", "error")
+	// A Claude Code log body is kept only when it is an event name.
+	claudeBody = regexp.MustCompile(`^claude_code\.[a-z0-9_.]+$`)
 
 	// The only Claude Code span event kept: tool output and exception events carry text.
 	claudeEventKeep = "gen_ai.request.attempt"

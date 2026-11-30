@@ -97,25 +97,38 @@ processors:
       - context: spanevent
         statements: *identity
 
-  # Claude Code's log content. Each attribute is sent only when a content flag
-  # (OTEL_LOG_USER_PROMPTS, OTEL_LOG_ASSISTANT_RESPONSES, OTEL_LOG_TOOL_DETAILS,
-  # OTEL_LOG_RAW_API_BODIES) is on; Livy never turns one on, and this holds if a
-  # flag is turned on by hand. `error` is free text (the full tool or API error
-  # message) on every event that has it; error_type and error_code keep the category.
-  transform/drop-log-content:
+  # Claude Code's attributes are an allowlist too, on log records, data points, exemplars,
+  # spans and span events: the keys real Claude Code exports and documents, without free text
+  # (prompts, responses, tool input and parameters, error messages, paths, commands, raw API
+  # bodies) and without bash_argv0, which can be a program's path. A key Claude Code adds later,
+  # or one a content flag turned on by hand adds, is dropped until it is listed here. A kept
+  # attribute holding a list or a key-value list is flattened into "key.child" names, which the
+  # second keep_keys drops: no list on it names a key that prefixes another. The log body holds
+  # the event name; any other body is blanked.
+  transform/claude-allowlist:
     error_mode: propagate
     log_statements:
       - context: log
+        statements: &claude
+          - 'keep_keys(attributes, ["additional_context_chars", "agent.name", "agent.source", "agent_id", "agent_path_count", "agent_type", "anthropic.custom_base_url", "anthropic.mcp.server.name", "anthropic.plan", "anthropic.provider", "app.entrypoint", "app.version", "appearance_id", "artifacts_deleted", "attempt", "bash_command_class", "body_length", "body_truncated", "cache_creation_1h_tokens", "cache_creation_5m_tokens", "cache_creation_tokens", "cache_read_tokens", "ccr.session.id", "classifier_verdict", "client_request_id", "command_name", "command_path_count", "command_source", "cost_usd", "cost_usd_micros", "decision", "decision_source", "decision_type", "delivery.mode", "duration_ms", "effort", "enabled_via", "enabled_via_override", "engineer.handle", "error.type", "error_class", "error_code", "error_count", "error_type", "event.name", "event.sequence", "event.timestamp", "event_origin", "event_origin_server", "event_type", "files_past_cutoff", "files_retained_fresh", "final_model", "first_content_ms", "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.id", "gen_ai.response.model", "gen_ai.system", "gen_ai.tool.call.id", "gen_ai.tool.name", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "has_category", "has_explanation", "has_hooks", "has_mcp", "history_entries_pruned", "hook_event", "hook_name", "hook_source", "hook_type", "host_owned_mcp", "initial_user_message_chars", "input_tokens", "interaction.duration_ms", "interaction.sequence", "invocation_trigger", "is_async", "is_built_in", "is_plugin", "language", "link.type", "llm_request.context", "managed_only", "managed_settings.helper.applied", "managed_settings.helper.state", "managed_settings.source_behavior", "managed_settings.trigger", "marketplace.name", "mcp_server.name", "mcp_server_scope", "mcp_tool.name", "mention_type", "message.id", "message.uuid", "model", "model_swapped", "num_blocking", "num_cancelled", "num_hooks", "num_non_blocking_error", "num_outputs_persisted", "num_success", "output_tokens", "parent.source", "parent_agent_id", "period_days", "permission_mode", "plugin.name", "plugin.scope", "plugin_id_hash", "post_tokens", "pre_tokens", "prompt.id", "prompt_length", "query_source", "query_source_safe", "queued_sends", "request_body_id", "request_id", "response.has_tool_call", "response_length", "result", "result_tokens", "safe_mode", "server_fallback_hop", "server_scope", "session.id", "session_files_deleted", "skill.name", "skill.source", "skill_path_count", "source", "span.type", "speed", "start_type", "status", "status_code", "stdout_chars", "stop_reason", "success", "survey_type", "system_message_chars", "terminal.type", "tool_input_size_bytes", "tool_name", "tool_name_safe", "tool_result_size_bytes", "tool_source", "tool_use_id", "total_duration_ms", "total_tokens", "total_tool_uses", "transcripts_deleted", "transcripts_exempted_desktop", "transport_type", "trigger", "ttft_ms", "type", "used_default", "user_prompt_length", "vcs.provider.name", "vcs.ref.head.revision", "vcs.ref.head.type", "workflow.run_id"]) where resource.attributes["service.name"] == "claude-code"'
+          - flatten(attributes) where resource.attributes["service.name"] == "claude-code"
+          - 'keep_keys(attributes, ["additional_context_chars", "agent.name", "agent.source", "agent_id", "agent_path_count", "agent_type", "anthropic.custom_base_url", "anthropic.mcp.server.name", "anthropic.plan", "anthropic.provider", "app.entrypoint", "app.version", "appearance_id", "artifacts_deleted", "attempt", "bash_command_class", "body_length", "body_truncated", "cache_creation_1h_tokens", "cache_creation_5m_tokens", "cache_creation_tokens", "cache_read_tokens", "ccr.session.id", "classifier_verdict", "client_request_id", "command_name", "command_path_count", "command_source", "cost_usd", "cost_usd_micros", "decision", "decision_source", "decision_type", "delivery.mode", "duration_ms", "effort", "enabled_via", "enabled_via_override", "engineer.handle", "error.type", "error_class", "error_code", "error_count", "error_type", "event.name", "event.sequence", "event.timestamp", "event_origin", "event_origin_server", "event_type", "files_past_cutoff", "files_retained_fresh", "final_model", "first_content_ms", "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.id", "gen_ai.response.model", "gen_ai.system", "gen_ai.tool.call.id", "gen_ai.tool.name", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "has_category", "has_explanation", "has_hooks", "has_mcp", "history_entries_pruned", "hook_event", "hook_name", "hook_source", "hook_type", "host_owned_mcp", "initial_user_message_chars", "input_tokens", "interaction.duration_ms", "interaction.sequence", "invocation_trigger", "is_async", "is_built_in", "is_plugin", "language", "link.type", "llm_request.context", "managed_only", "managed_settings.helper.applied", "managed_settings.helper.state", "managed_settings.source_behavior", "managed_settings.trigger", "marketplace.name", "mcp_server.name", "mcp_server_scope", "mcp_tool.name", "mention_type", "message.id", "message.uuid", "model", "model_swapped", "num_blocking", "num_cancelled", "num_hooks", "num_non_blocking_error", "num_outputs_persisted", "num_success", "output_tokens", "parent.source", "parent_agent_id", "period_days", "permission_mode", "plugin.name", "plugin.scope", "plugin_id_hash", "post_tokens", "pre_tokens", "prompt.id", "prompt_length", "query_source", "query_source_safe", "queued_sends", "request_body_id", "request_id", "response.has_tool_call", "response_length", "result", "result_tokens", "safe_mode", "server_fallback_hop", "server_scope", "session.id", "session_files_deleted", "skill.name", "skill.source", "skill_path_count", "source", "span.type", "speed", "start_type", "status", "status_code", "stdout_chars", "stop_reason", "success", "survey_type", "system_message_chars", "terminal.type", "tool_input_size_bytes", "tool_name", "tool_name_safe", "tool_result_size_bytes", "tool_source", "tool_use_id", "total_duration_ms", "total_tokens", "total_tool_uses", "transcripts_deleted", "transcripts_exempted_desktop", "transport_type", "trigger", "ttft_ms", "type", "used_default", "user_prompt_length", "vcs.provider.name", "vcs.ref.head.revision", "vcs.ref.head.type", "workflow.run_id"]) where resource.attributes["service.name"] == "claude-code"'
+      - context: log
         statements:
-          - delete_key(attributes, "prompt")
-          - delete_key(attributes, "prompt_text")
-          - delete_key(attributes, "response")
-          - delete_key(attributes, "tool_parameters")
-          - delete_key(attributes, "tool_input")
-          - delete_key(attributes, "body")
-          - delete_key(attributes, "body_ref")
-          - delete_key(attributes, "system_prompt")
-          - delete_key(attributes, "error")
+          - set(body, "") where resource.attributes["service.name"] == "claude-code" and not IsMatch(body, "^claude_code\\.[a-z0-9_.]+$")
+    metric_statements:
+      - context: datapoint
+        statements: *claude
+      - context: exemplar
+        statements:
+          - 'keep_keys(filtered_attributes, ["additional_context_chars", "agent.name", "agent.source", "agent_id", "agent_path_count", "agent_type", "anthropic.custom_base_url", "anthropic.mcp.server.name", "anthropic.plan", "anthropic.provider", "app.entrypoint", "app.version", "appearance_id", "artifacts_deleted", "attempt", "bash_command_class", "body_length", "body_truncated", "cache_creation_1h_tokens", "cache_creation_5m_tokens", "cache_creation_tokens", "cache_read_tokens", "ccr.session.id", "classifier_verdict", "client_request_id", "command_name", "command_path_count", "command_source", "cost_usd", "cost_usd_micros", "decision", "decision_source", "decision_type", "delivery.mode", "duration_ms", "effort", "enabled_via", "enabled_via_override", "engineer.handle", "error.type", "error_class", "error_code", "error_count", "error_type", "event.name", "event.sequence", "event.timestamp", "event_origin", "event_origin_server", "event_type", "files_past_cutoff", "files_retained_fresh", "final_model", "first_content_ms", "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.id", "gen_ai.response.model", "gen_ai.system", "gen_ai.tool.call.id", "gen_ai.tool.name", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "has_category", "has_explanation", "has_hooks", "has_mcp", "history_entries_pruned", "hook_event", "hook_name", "hook_source", "hook_type", "host_owned_mcp", "initial_user_message_chars", "input_tokens", "interaction.duration_ms", "interaction.sequence", "invocation_trigger", "is_async", "is_built_in", "is_plugin", "language", "link.type", "llm_request.context", "managed_only", "managed_settings.helper.applied", "managed_settings.helper.state", "managed_settings.source_behavior", "managed_settings.trigger", "marketplace.name", "mcp_server.name", "mcp_server_scope", "mcp_tool.name", "mention_type", "message.id", "message.uuid", "model", "model_swapped", "num_blocking", "num_cancelled", "num_hooks", "num_non_blocking_error", "num_outputs_persisted", "num_success", "output_tokens", "parent.source", "parent_agent_id", "period_days", "permission_mode", "plugin.name", "plugin.scope", "plugin_id_hash", "post_tokens", "pre_tokens", "prompt.id", "prompt_length", "query_source", "query_source_safe", "queued_sends", "request_body_id", "request_id", "response.has_tool_call", "response_length", "result", "result_tokens", "safe_mode", "server_fallback_hop", "server_scope", "session.id", "session_files_deleted", "skill.name", "skill.source", "skill_path_count", "source", "span.type", "speed", "start_type", "status", "status_code", "stdout_chars", "stop_reason", "success", "survey_type", "system_message_chars", "terminal.type", "tool_input_size_bytes", "tool_name", "tool_name_safe", "tool_result_size_bytes", "tool_source", "tool_use_id", "total_duration_ms", "total_tokens", "total_tool_uses", "transcripts_deleted", "transcripts_exempted_desktop", "transport_type", "trigger", "ttft_ms", "type", "used_default", "user_prompt_length", "vcs.provider.name", "vcs.ref.head.revision", "vcs.ref.head.type", "workflow.run_id"]) where resource.attributes["service.name"] == "claude-code"'
+          - flatten(filtered_attributes) where resource.attributes["service.name"] == "claude-code"
+          - 'keep_keys(filtered_attributes, ["additional_context_chars", "agent.name", "agent.source", "agent_id", "agent_path_count", "agent_type", "anthropic.custom_base_url", "anthropic.mcp.server.name", "anthropic.plan", "anthropic.provider", "app.entrypoint", "app.version", "appearance_id", "artifacts_deleted", "attempt", "bash_command_class", "body_length", "body_truncated", "cache_creation_1h_tokens", "cache_creation_5m_tokens", "cache_creation_tokens", "cache_read_tokens", "ccr.session.id", "classifier_verdict", "client_request_id", "command_name", "command_path_count", "command_source", "cost_usd", "cost_usd_micros", "decision", "decision_source", "decision_type", "delivery.mode", "duration_ms", "effort", "enabled_via", "enabled_via_override", "engineer.handle", "error.type", "error_class", "error_code", "error_count", "error_type", "event.name", "event.sequence", "event.timestamp", "event_origin", "event_origin_server", "event_type", "files_past_cutoff", "files_retained_fresh", "final_model", "first_content_ms", "gen_ai.conversation.id", "gen_ai.operation.name", "gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.id", "gen_ai.response.model", "gen_ai.system", "gen_ai.tool.call.id", "gen_ai.tool.name", "gen_ai.usage.cache_read.input_tokens", "gen_ai.usage.cache_write.input_tokens", "gen_ai.usage.input_tokens", "gen_ai.usage.output_tokens", "has_category", "has_explanation", "has_hooks", "has_mcp", "history_entries_pruned", "hook_event", "hook_name", "hook_source", "hook_type", "host_owned_mcp", "initial_user_message_chars", "input_tokens", "interaction.duration_ms", "interaction.sequence", "invocation_trigger", "is_async", "is_built_in", "is_plugin", "language", "link.type", "llm_request.context", "managed_only", "managed_settings.helper.applied", "managed_settings.helper.state", "managed_settings.source_behavior", "managed_settings.trigger", "marketplace.name", "mcp_server.name", "mcp_server_scope", "mcp_tool.name", "mention_type", "message.id", "message.uuid", "model", "model_swapped", "num_blocking", "num_cancelled", "num_hooks", "num_non_blocking_error", "num_outputs_persisted", "num_success", "output_tokens", "parent.source", "parent_agent_id", "period_days", "permission_mode", "plugin.name", "plugin.scope", "plugin_id_hash", "post_tokens", "pre_tokens", "prompt.id", "prompt_length", "query_source", "query_source_safe", "queued_sends", "request_body_id", "request_id", "response.has_tool_call", "response_length", "result", "result_tokens", "safe_mode", "server_fallback_hop", "server_scope", "session.id", "session_files_deleted", "skill.name", "skill.source", "skill_path_count", "source", "span.type", "speed", "start_type", "status", "status_code", "stdout_chars", "stop_reason", "success", "survey_type", "system_message_chars", "terminal.type", "tool_input_size_bytes", "tool_name", "tool_name_safe", "tool_result_size_bytes", "tool_source", "tool_use_id", "total_duration_ms", "total_tokens", "total_tool_uses", "transcripts_deleted", "transcripts_exempted_desktop", "transport_type", "trigger", "ttft_ms", "type", "used_default", "user_prompt_length", "vcs.provider.name", "vcs.ref.head.revision", "vcs.ref.head.type", "workflow.run_id"]) where resource.attributes["service.name"] == "claude-code"'
+    trace_statements:
+      - context: span
+        statements: *claude
+      - context: spanevent
+        statements: *claude
 
   # Codex CLI puts free text on its log records whatever its config says: tool
   # arguments (shell commands, patches), error messages, the account email. So
@@ -154,26 +167,13 @@ processors:
       - context: exemplar
         statements:
           - 'keep_keys(filtered_attributes, ["active", "actual_store", "after_prewarm", "app.version", "auth_mode", "backend", "bundle_shape", "cache", "candidate_set_truncated", "catalog_surface", "checker", "command_category", "config_use_memories", "credential_kind", "current_item_type", "db", "dependency", "error_kind", "event", "exposure", "fallback_reason", "feature_enabled", "format", "has_citations", "has_deny_globs", "incremental_tools", "is_git", "is_worktree", "kind", "method", "mode", "model", "multiple_hard_links", "multiple_write_roots", "operation", "originator", "outcome", "phase", "previous_item_type", "product_sku", "query_truncated", "read_allowed", "read_progress", "reason", "result", "sandbox", "sandbox_policy", "secure_outcome", "selected_store", "server_kind", "session_source", "shell_snapshot_mode", "source", "stage", "state", "status", "storage_phase", "store_mode", "success", "target_resolution_changed", "tmp_mem_enabled", "token_type", "tool", "tool_mode", "trigger", "tty", "version"]) where resource.attributes["service.name"] != "claude-code"'
-  # Claude Code's span attributes that carry content when a flag is on
-  # (https://code.claude.com/docs/en/monitoring-usage#traces-beta).
-  transform/drop-span-content:
+  # A span's status message is free text (an error message), from every client.
+  transform/drop-status-message:
     error_mode: propagate
     trace_statements:
       - context: span
         statements:
           - set(status.message, "")
-          - delete_key(attributes, "user_prompt")
-          - delete_key(attributes, "new_context")
-          - delete_key(attributes, "system_reminders")
-          - delete_key(attributes, "system_prompt_preview")
-          - delete_key(attributes, "user_system_prompt")
-          - delete_key(attributes, "response.model_output")
-          - delete_key(attributes, "tool_input")
-          - delete_key(attributes, "file_path")
-          - delete_key(attributes, "full_command")
-          - delete_key(attributes, "hook_definitions")
-          # Free error text on any span; error_class keeps the category.
-          - delete_key(attributes, "error")
   # Claude Code's span events are an allowlist: tool.output carries tool output and
   # diffs, an exception event a message and stack trace. Only the retry marker passes.
   filter/span-events-allowlist:
@@ -191,10 +191,10 @@ service:
   pipelines:
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, transform/drop-identity, transform/drop-log-content, transform/codex-allowlist]
+      processors: [memory_limiter, transform/drop-identity, transform/claude-allowlist, transform/codex-allowlist]
     metrics:
       receivers: [otlp]
-      processors: [memory_limiter, transform/drop-identity, transform/foreign-content]
+      processors: [memory_limiter, transform/drop-identity, transform/foreign-content, transform/claude-allowlist]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, transform/drop-identity, transform/foreign-content, transform/drop-span-content, filter/span-events-allowlist]
+      processors: [memory_limiter, transform/drop-identity, transform/foreign-content, transform/drop-status-message, transform/claude-allowlist, filter/span-events-allowlist]

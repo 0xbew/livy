@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+
+	"github.com/0xbew/livy/internal/pathless"
 )
 
 // Tail is a JSON-lines file opened to append to, with what a check of its end found: a write
@@ -99,11 +101,5 @@ func endsTorn(f *os.File, size int64) (bool, error) {
 	return last[0] != '\n', nil
 }
 
-// withoutPath is err without the file name an *fs.PathError carries: the reason goes into a
-// ledger.error, which names no local path.
-func withoutPath(err error) error {
-	if pe, ok := errors.AsType[*fs.PathError](err); ok {
-		return fmt.Errorf("%s: %w", pe.Op, pe.Err)
-	}
-	return err
-}
+// withoutPath is err with no local path in its text: the reason goes into a ledger.error.
+func withoutPath(err error) error { return errors.New(pathless.Error(err)) }

@@ -61,7 +61,7 @@ func relayArgs(collector, headersCommand string) []string {
 // A lost key file is restored from the key our table already gives Codex.
 func relayKey(dir, table string) (string, error) {
 	if k := relay.ReadKey(dir); k != "" {
-		return k, os.Chmod(filepath.Join(dir, relay.KeyFile), 0o600)
+		return k, ownerOnly(filepath.Join(dir, relay.KeyFile))
 	}
 	key := ""
 	if m := relayKeyInTable.FindStringSubmatch(table); m != nil && m[1] != "" && tomlSafe(m[1]) {
@@ -76,7 +76,7 @@ func relayKey(dir, table string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	return key, writeFileAtomic(filepath.Join(dir, relay.KeyFile), []byte(key+"\n"), 0o600)
+	return key, writeSecretFile(filepath.Join(dir, relay.KeyFile), []byte(key+"\n"))
 }
 
 // loadRelay writes the relay's service and loads it. A service that does not load is
@@ -167,6 +167,20 @@ func loadRelaySystemd(home, bin string, args []string) (Schedule, error) {
 		return s, fmt.Errorf("systemctl refused to start it: %s", out)
 	}
 	return s, nil
+}
+
+// guessRelay is the Codex relay's service when no record names it (install.json lost): the
+// unit or launch agent install writes, where it writes it, when it is there.
+func guessRelay(home string) Schedule {
+	for _, s := range []Schedule{
+		{Kind: "systemd", Files: []string{filepath.Join(systemdUserDir(home), relayUnit+".service")}},
+		{Kind: "launchd", Files: []string{filepath.Join(home, "Library", "LaunchAgents", relayLabel+".plist")}},
+	} {
+		if _, err := os.Stat(s.Files[0]); err == nil {
+			return s
+		}
+	}
+	return Schedule{}
 }
 
 // removeRelay stops the relay's service and removes its files, saying what it did.

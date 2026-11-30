@@ -399,6 +399,20 @@ func setKeyHeaders(settings *object, names []string, key string) (owned, held []
 	return owned, held
 }
 
+// holdsRelayKey says the settings' env holds a relay key header, so the file carries the key.
+func holdsRelayKey(settings *object) bool {
+	sec, _ := settings.m["env"].(*object)
+	if sec == nil {
+		return false
+	}
+	for _, v := range sec.m {
+		if s, _ := v.(string); strings.HasPrefix(s, relay.KeyHeader+"=") {
+			return true
+		}
+	}
+	return false
+}
+
 // unsetKeyHeaders removes each name that still holds a relay key header.
 func unsetKeyHeaders(settings *object, names []string) {
 	raw, _ := settings.get("env")

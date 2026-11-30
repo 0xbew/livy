@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"time"
 
 	"github.com/0xbew/livy/internal/extract/codex"
@@ -30,12 +29,9 @@ type codexRolloutRecord struct {
 	} `json:"payload"`
 }
 
-// threadID is the shape of a Codex thread id.
-var threadID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
-
 // codexMainRollout is the session's own rollout, or "" when there is none.
 func codexMainRollout(session string) string {
-	if !threadID.MatchString(session) {
+	if !sessionID.MatchString(session) {
 		return "" // spliced into a glob: only a plain id
 	}
 	found, _ := filepath.Glob(filepath.Join(codex.Root(), "*", "*", "*", "rollout-*-"+session+".jsonl"))

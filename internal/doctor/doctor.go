@@ -128,6 +128,7 @@ func Check(ctx context.Context, sinkFor func() (emit.Sink, error)) Report {
 		checkOtelReceiver(ctx, &r)
 		checkOtelIgnore(&r, res)
 	}
+	checkKeyFiles(&r)
 	checkDenylist(&r)
 	checkPrompts(&r, dir)
 	checkTranscriptRetention(&r)

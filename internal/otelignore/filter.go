@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -236,9 +237,13 @@ type CodexSessions struct {
 	until map[string]time.Time // when waiting for a conversation's rollout ends
 }
 
+// conversationID is the shape of a Codex conversation id, the same as githook's sessionID. The
+// id is spliced into a rollout glob, so a glob character or a slash must never pass.
+var conversationID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
 // Folder is the working folder of Codex conversation id.
 func (c *CodexSessions) Folder(id string) (string, bool) {
-	if id == "" || filepath.Base(id) != id {
+	if !conversationID.MatchString(id) {
 		return "", false
 	}
 	deadline, dir, ok := c.cached(id)

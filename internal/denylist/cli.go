@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/0xbew/livy/internal/hook"
+	"github.com/0xbew/livy/internal/pathless"
 )
 
 // Main is `livy install --refresh-denylist`, which the daily flush also runs: one refresh,
@@ -39,7 +40,7 @@ func run(ctx context.Context, stderr io.Writer) Result {
 	r := Refresh(ctx, hook.Settings(), hook.DataDir(), time.Now())
 	if r.RecordErr != nil {
 		// Without the record doctor cannot say the last refresh failed: say it where it is read.
-		hook.WriteError("denylist: could not record the refresh: "+pathless(r.RecordErr), stderr)
+		hook.WriteError("denylist: could not record the refresh: "+pathless.Error(r.RecordErr), stderr)
 	}
 	return r
 }

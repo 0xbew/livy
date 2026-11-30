@@ -19,6 +19,7 @@ import (
 
 	"github.com/0xbew/scrub"
 
+	"github.com/0xbew/livy/internal/pathless"
 	"github.com/0xbew/livy/internal/sink/gcs"
 	"github.com/0xbew/livy/internal/sink/s3"
 )
@@ -57,7 +58,7 @@ func fetch(ctx context.Context, s *Source) fetched {
 	case "file":
 		b, err := os.ReadFile(s.Path)
 		if err != nil {
-			return failed("the source file cannot be read (%s)", pathless(err))
+			return failed("the source file cannot be read (%s)", pathless.Error(err))
 		}
 		return fetched{outcome: Fetched, copy: b}
 	case "gcs":
@@ -85,15 +86,6 @@ func object(b []byte, err error) fetched {
 		return failed("%v", err)
 	}
 	return fetched{outcome: Fetched, copy: b}
-}
-
-// pathless is an OS error without the path it names (a home folder names a person).
-func pathless(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err.Error()
-	}
-	return err.Error()
 }
 
 // secret reads the latest version of a Secret Manager secret in ONE access call: the answer

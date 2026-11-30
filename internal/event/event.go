@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/0xbew/livy/internal/ledgerjson"
+	"github.com/0xbew/livy/internal/pathless"
 )
 
 // Number is a JSON number kept as its literal, so an integer written into a number field
@@ -60,6 +61,25 @@ func Decode(line []byte) (Event, error) {
 // Encode writes the event as the Python ledger writes a line (without the newline).
 func (e Event) Encode() ([]byte, error) {
 	return ledgerjson.Marshal(e.fields())
+}
+
+// Line is the ledger line (without the newline) for rec, a record a writer built, checked as
+// Decode checks one. A ledger.error's reason has every local path cut out: it is often an OS
+// error's text, which names a home folder or a repository's, and the ledger ships.
+func Line(rec map[string]any) ([]byte, error) {
+	raw, err := ledgerjson.Marshal(rec)
+	if err != nil {
+		return nil, fmt.Errorf("event: %w", err)
+	}
+	e, err := Decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	if e.Event != nil && *e.Event == "ledger.error" && e.Reason != nil {
+		reason := pathless.Text(*e.Reason)
+		e.Reason = &reason
+	}
+	return e.Encode()
 }
 
 func asString(v any) (*string, error) {

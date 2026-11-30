@@ -122,12 +122,20 @@ that `livy install` sets. Set `LIVY_OTEL_PREFIX` if your Livy sink writes under 
     Code's links carry only `link.type`.
 - **Claude Code content.** Livy never turns on Claude Code's content flags
   (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_ASSISTANT_RESPONSES`, `OTEL_LOG_TOOL_DETAILS`,
-  `OTEL_LOG_RAW_API_BODIES`). The collector deletes what they would add anyway:
-  - on log records: prompt and response text, tool parameters and input, free error
-    text, raw API bodies;
-  - on spans: prompt, context, system prompt, model output, tool input, file path,
-    command, hook definitions, error text and status message;
-  - every span event except the retry marker.
+  `OTEL_LOG_RAW_API_BODIES`), and what they would add is removed anyway:
+  - each log record, span, span event, data point and exemplar keeps only the attributes
+    on an allowlist, built from the keys real Claude Code exports and documents, with free
+    text taken out (prompts, responses, tool input and parameters, error text, paths,
+    commands, raw API bodies) and `bash_argv0`, which can be a program's path;
+  - a kept attribute holding a list or a key-value list is dropped, so no text rides
+    inside one;
+  - a log body is kept only when it is an event name (`claude_code.<name>`);
+  - span status messages are emptied, and every span event except the retry marker is
+    dropped.
+
+  A record attribute Claude Code adds later is dropped until it is listed in `collector.yaml`
+  (and in `internal/otelredact/rules.go`, which a test holds to the same list). Resource and
+  scope attributes lose identity only.
 - **Codex free text.** Codex attaches tool arguments (shell commands, patches), paths and
   error messages to its records whatever its config says. So records from any client but
   Claude Code are cut down before storage:

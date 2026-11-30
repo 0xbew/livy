@@ -5,11 +5,15 @@ package hook
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -154,6 +158,56 @@ func TestEveryFailureExitsZeroAndIsSaid(t *testing.T) {
 		}
 		if events["turn.ended"] != 1 || events["ledger.error"] != 1 {
 			t.Fatalf("got %v, want turn.ended and one ledger.error saying the torn check did not run", got)
+		}
+	})
+	t.Run("a ledger.error about a file keeps the operation and the cause, not the path", func(t *testing.T) {
+		// Guards: an OS error's path, which names a person's home folder, shipped in a ledger.error.
+		var phrases []string
+		for e := syscall.Errno(1); e < 256; e++ {
+			phrases = append(phrases, e.Error())
+		}
+		for _, row := range []struct {
+			name, folder string
+			err          error
+			text         string // the error's text around the path (%s), in place of err's
+			want         string
+		}{
+			{"a real open", "My \"Projects\";\tQ3: plan", nil, "", "open: no such file or directory"},
+			{"a cause inside the folder name", "alice: permission denied", io.EOF, "", "open: EOF"},
+			{"an EOF", "Q3: plan", io.EOF, "", "open: EOF"},
+			{"a cause the cutter does not know", "Q3: plan b", errors.New("checksum mismatch"), "", "open (path removed)"},
+			{"every errno text in the folder name", strings.Join(phrases, ": "), syscall.ENOENT, "", "open: no such file or directory"},
+			{"a doubled leading slash", "Q3", nil, "open /%s: EOF", "open: EOF"},
+			{"a file URL with a host", "Q3", nil, "clone file://localhost%s: EOF", "clone: EOF"},
+			{"a file URL with one slash", "Q3", nil, "clone file:%s: EOF", "clone: EOF"},
+			{"after a backtick", "Q3", nil, "open `%s` failed", "open (path removed)"},
+			{"after a brace", "Q3", nil, "decode {%s}", "decode {(path removed)}"},
+			{"after a colon", "Q3", nil, "open:%s: permission denied", "open: permission denied"},
+			{"after a carriage return", "Q3", nil, "open\r%s: EOF", "open: EOF"},
+			{"a first folder starting with !", "Q3", nil, "open /!private%s: EOF", "open: EOF"},
+			{"a first folder starting with $", "Q3", nil, "open /$HOME%s: EOF", "open: EOF"},
+			{"a first folder starting with (", "Q3", nil, "open /(x)%s: EOF", "open: EOF"},
+			{"after a curly quote", "Q3", nil, "open \u201c%s\u201d failed", "open \u201c(path removed)"},
+			{"an apostrophe before a quoted path", "Q3", nil, "can't open '%s'", "can't open (path removed)"},
+		} {
+			t.Run(row.name, func(t *testing.T) {
+				data := orgRepo(t)
+				path := filepath.Join(data, row.folder, "secret-project", "f")
+				err := error(&fs.PathError{Op: "open", Path: path, Err: row.err})
+				switch {
+				case row.text != "":
+					err = fmt.Errorf(row.text, path)
+				case row.err == nil:
+					_, err = os.Open(path)
+				}
+				WriteError(fmt.Sprintf("amp: could not write the marker (%v)", err), io.Discard)
+				raw, _ := os.ReadFile(filepath.Join(data, "ledger.jsonl"))
+				got := lines(t, filepath.Join(data, "ledger.jsonl"))
+				want := "amp: could not write the marker (" + row.want + ")"
+				if len(got) != 1 || got[0]["reason"] != want || strings.Contains(string(raw), "secret-project") || strings.Contains(string(raw), filepath.Dir(data)) {
+					t.Errorf("ledger = %s, want one ledger.error with reason %q", raw, want)
+				}
+			})
 		}
 	})
 	t.Run("out of scope leaves no trace", func(t *testing.T) {

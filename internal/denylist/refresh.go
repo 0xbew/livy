@@ -16,6 +16,7 @@ import (
 	"github.com/0xbew/scrub"
 
 	"github.com/0xbew/livy/internal/config"
+	"github.com/0xbew/livy/internal/pathless"
 )
 
 // Result is one refresh: whether it left the machine as it should be, the one line a person
@@ -83,7 +84,7 @@ func Refresh(ctx context.Context, res config.Resolved, dataDir string, now time.
 		case errors.As(err, &refused): // its message never quotes an entry
 			got = fetched{outcome: Refused, reason: "the source is not a valid denylist: " + refused.Error()}
 		case err != nil:
-			got = failed("could not write the copy (%s)", pathless(err))
+			got = failed("could not write the copy (%s)", pathless.Error(err))
 		default:
 			got.version = v
 		}

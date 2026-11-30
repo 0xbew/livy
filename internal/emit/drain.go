@@ -134,7 +134,6 @@ type drainRepo interface {
 	Fetch(ctx context.Context) (tip string, err error)
 	Added(ctx context.Context, from, to string) ([]string, error)
 	Read(ctx context.Context, commit, path string, limit int64) ([]byte, error)
-	URL(key string) string
 }
 
 // drainPlace is the remote and branch a drain state belongs to.
@@ -320,23 +319,26 @@ func checkLines(stream string, raw []byte) error {
 }
 
 // reportRefused writes one ledger.error for the objects refused this run that were not refused
-// for the same reason before.
+// for the same reason before: every key, then each one's reason in the same order. The ledger
+// cuts from a path's start to the end of the line, so no key comes after a reason, and the line
+// names no remote, which may be a local path; the drain's summary on stderr names it.
 func (d *drainer) reportRefused(before, now map[string]string) {
-	var fresh []string
+	var keys, why []string
 	for _, k := range slices.Sorted(maps.Keys(now)) {
 		if before[k] != now[k] {
-			fresh = append(fresh, fmt.Sprintf("%s (%s)", d.src.URL(k), now[k]))
+			keys, why = append(keys, k), append(why, now[k])
 		}
 	}
-	if len(fresh) == 0 {
+	if len(keys) == 0 {
 		return
 	}
 	more := ""
-	if len(fresh) > maxReported {
-		more = fmt.Sprintf(" and %d more", len(fresh)-maxReported)
-		fresh = fresh[:maxReported]
+	if len(keys) > maxReported {
+		more = fmt.Sprintf(" and %d more", len(keys)-maxReported)
+		keys, why = keys[:maxReported], why[:maxReported]
 	}
-	drainReport(d.stderr, fmt.Sprintf("refused %s%s; not copied, tried again each run", strings.Join(fresh, "; "), more))
+	drainReport(d.stderr, fmt.Sprintf("refused %s%s; not copied, tried again each run; why, in order: %s",
+		strings.Join(keys, ", "), more, strings.Join(why, "; ")))
 }
 
 // load is the state for at's remote and branch; another remote or branch starts from nothing.

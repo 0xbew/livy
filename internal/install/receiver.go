@@ -57,12 +57,17 @@ func codexToReceiver(p paths, o options, prev State, st *State, text string) (st
 		return "codex: already exporting to Livy's OTEL receiver", false
 	}
 	if want == text {
+		if key != "" {
+			if err := ownerOnly(p.codex); err != nil {
+				return "codex: " + err.Error(), true
+			}
+		}
 		if prev.CodexRelaySince == "" {
 			st.CodexRelaySince = clock.Now().UTC().Format(time.RFC3339)
 		}
 		return "codex: already exporting to Livy's OTEL receiver on " + RelayListen, false
 	}
-	if err := writeFileAtomic(p.codex, []byte(want), 0o600); err != nil {
+	if err := writeKeyed(p.codex, []byte(want), key != ""); err != nil {
 		return fmt.Sprintf("codex: could not write %s: %v", p.codex, err), true
 	}
 	st.CodexRelaySince = clock.Now().UTC().Format(time.RFC3339)

@@ -6,7 +6,8 @@
 // Credentials come from the standard AWS chain and are never stored: the environment, a
 // credential_process command, the aws CLI (which covers SSO and named profiles), the
 // container credentials endpoint, then the instance role (IMDSv2). They are fetched once
-// per Sink (one per emit pass) and kept in memory only.
+// per Sink (one per emit pass), again when S3 answers that they expired mid-pass, and kept
+// in memory only.
 package s3
 
 import (
@@ -112,14 +113,42 @@ func (s *Sink) objectURL(key string) (host, path, base string) {
 // and only a 412 PreconditionFailed means it is already there (its key is the hash of these
 // bytes): either lets the caller delete its copy, so anything less certain is a failure.
 func (s *Sink) Put(ctx context.Context, key string, body []byte) error {
-	creds, err := s.credentials(ctx)
+	a, err := s.put(ctx, key, body)
+	if err == nil && expiredToken(a.code) {
+		s.mu.Lock()
+		s.creds = nil // short-lived credentials expired mid-pass: resolve once more
+		s.mu.Unlock()
+		a, err = s.put(ctx, key, body)
+	}
 	if err != nil {
 		return err
+	}
+	switch {
+	case a.status >= 200 && a.status < 300 && a.etag:
+		return nil
+	case a.status == http.StatusPreconditionFailed && a.code == "PreconditionFailed":
+		return fmt.Errorf("%s: %w", s.URL(key), fs.ErrExist)
+	default:
+		return fmt.Errorf("upload to %s: HTTP %d %s", s.URL(key), a.status, a.code)
+	}
+}
+
+// answer is what Put needs from S3's reply; never the rest of its body.
+type answer struct {
+	status int
+	etag   bool
+	code   string
+}
+
+func (s *Sink) put(ctx context.Context, key string, body []byte) (answer, error) {
+	creds, err := s.credentials(ctx)
+	if err != nil {
+		return answer{}, err
 	}
 	host, path, base := s.objectURL(key)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, base+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return answer{}, fmt.Errorf("upload to %s: %w", s.URL(key), err)
 	}
 	req.Host = host
 	req.Header.Set("Content-Type", "application/gzip")
@@ -127,18 +156,18 @@ func (s *Sink) Put(ctx context.Context, key string, body []byte) error {
 	Sign(req, path, body, *creds, s.c.Region, "s3", s.now())
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("upload to %s: %v", s.URL(key), err)
+		return answer{}, fmt.Errorf("upload to %s: %w", s.URL(key), err)
 	}
 	defer resp.Body.Close()
 	detail, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.Header.Get("ETag") != "":
-		return nil
-	case resp.StatusCode == http.StatusPreconditionFailed && errorCode(detail) == "PreconditionFailed":
-		return fmt.Errorf("%s: %w", s.URL(key), fs.ErrExist)
-	default:
-		return fmt.Errorf("upload to %s: HTTP %d %s", s.URL(key), resp.StatusCode, errorCode(detail))
-	}
+	return answer{status: resp.StatusCode, etag: resp.Header.Get("ETag") != "", code: errorCode(detail)}, nil
+}
+
+// expiredToken is an S3 error code saying the session token is past its life, so fresh
+// credentials may succeed where these failed. S3's API reference documents both as 400 Bad
+// Request (its Error page); the code, not the status, is what names the cause.
+func expiredToken(code string) bool {
+	return code == "ExpiredToken" || code == "TokenRefreshRequired"
 }
 
 func (s *Sink) credentials(ctx context.Context) (*Credentials, error) {

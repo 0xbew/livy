@@ -28,7 +28,11 @@ func Uninstall(args []string, stdout, stderr io.Writer) int {
 	u := &uninstallRun{o: o, p: p, st: st, stdout: stdout}
 	u.claudeSettings()
 	u.commandLink()
-	for _, n := range removeRelay(st.CodexRelay, o.dry) {
+	relaySvc := st.CodexRelay
+	if relaySvc.Kind == "" {
+		relaySvc = guessRelay(p.home)
+	}
+	for _, n := range removeRelay(relaySvc, o.dry) {
 		u.note(n)
 	}
 	u.codexConfig()
@@ -39,6 +43,7 @@ func Uninstall(args []string, stdout, stderr io.Writer) int {
 		u.failed = u.failed || bad
 		u.say("git: %s", msg)
 	}
+	u.redirectsFolder()
 	u.gitHooks()
 	if u.st.Schedule.Kind == "" {
 		u.st.Schedule = guessSchedule(p.home)
@@ -137,6 +142,21 @@ func (u *uninstallRun) codexConfig() {
 		u.fail("could not write %s: %v", path, err)
 	} else {
 		u.say("removed the [otel] table from %s", path)
+	}
+}
+
+// redirectsFolder removes the folder of hook wrappers once no repo's wrappers are left in it.
+// A wrapper folder still there has no record, or its repo could not be restored, so a repo
+// may still run its hooks through it: it stays.
+func (u *uninstallRun) redirectsFolder() {
+	root := redirectsRoot(u.p.home)
+	ents, err := os.ReadDir(root)
+	switch {
+	case err != nil || u.o.dry:
+	case len(ents) > 0:
+		u.say("git: kept %s: a repo may still run its hooks through it", root)
+	case os.Remove(root) == nil:
+		u.say("git: removed %s", root)
 	}
 }
 

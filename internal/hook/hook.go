@@ -29,7 +29,6 @@ import (
 	"github.com/0xbew/livy/internal/gitinfo"
 	"github.com/0xbew/livy/internal/keyspace"
 	"github.com/0xbew/livy/internal/ledger"
-	"github.com/0xbew/livy/internal/ledgerjson"
 	"github.com/0xbew/livy/internal/oldnames"
 	"github.com/0xbew/livy/internal/pytext"
 	"github.com/0xbew/livy/internal/ticket"
@@ -508,15 +507,7 @@ func (r *run) append(rec map[string]any) bool {
 			return false
 		}
 	}
-	raw, err := ledgerjson.Marshal(rec)
-	if err != nil {
-		return false
-	}
-	e, err := event.Decode(raw)
-	if err != nil {
-		return false
-	}
-	line, err := e.Encode()
+	line, err := event.Line(rec)
 	if err != nil {
 		return false
 	}

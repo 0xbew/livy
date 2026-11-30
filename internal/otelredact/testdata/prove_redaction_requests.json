@@ -18,17 +18,21 @@
  ],
  "kept": {
   "attempt": "1",
+  "cache_read_tokens": "3",
   "call_id": "call-1",
+  "client_request_id": "r-1",
   "conversation.id": "c-1",
   "cost_usd": "0.01",
   "error_class": "Error_ENOENT",
   "error_type": "Error_ENOENT",
   "event.name": "api_request",
+  "gen_ai.usage.input_tokens": "12",
   "input_token_count": "34",
   "input_tokens": "12",
   "livy.handle": "octocat",
   "model": "m-1",
   "outcome": "ok",
+  "prompt.id": "p-1",
   "service.name": "claude-code",
   "session.id": "s-1",
   "tool_name": "Bash",
@@ -268,6 +272,66 @@
           "value": {
            "stringValue": "12"
           }
+         },
+         {
+          "key": "prompt.id",
+          "value": {
+           "stringValue": "p-1"
+          }
+         },
+         {
+          "key": "cache_read_tokens",
+          "value": {
+           "stringValue": "3"
+          }
+         },
+         {
+          "key": "future_log",
+          "value": {
+           "stringValue": "LEAKED-log"
+          }
+         },
+         {
+          "key": "query_source",
+          "value": {
+           "kvlistValue": {
+            "values": [
+             {
+              "key": "session.id",
+              "value": {
+               "stringValue": "LEAKED-kvlist"
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "key": "speed",
+          "value": {
+           "arrayValue": {
+            "values": [
+             {
+              "stringValue": "LEAKED-array"
+             }
+            ]
+           }
+          }
+         },
+         {
+          "key": "gen_ai",
+          "value": {
+           "kvlistValue": {
+            "values": [
+             {
+              "key": "system",
+              "value": {
+               "stringValue": "LEAKED-flattened"
+              }
+             }
+            ]
+           }
+          }
          }
         ],
         "body": {
@@ -392,6 +456,20 @@
         ],
         "body": {
          "stringValue": "claude_code.api_error"
+        },
+        "timeUnixNano": "1"
+       },
+       {
+        "attributes": [
+         {
+          "key": "event.name",
+          "value": {
+           "stringValue": "api_error"
+          }
+         }
+        ],
+        "body": {
+         "stringValue": "claude_code.api_error LEAKED-body"
         },
         "timeUnixNano": "1"
        }
@@ -1388,6 +1466,54 @@
              }
             },
             {
+             "key": "future_datapoint",
+             "value": {
+              "stringValue": "LEAKED-datapoint"
+             }
+            },
+            {
+             "key": "query_source",
+             "value": {
+              "kvlistValue": {
+               "values": [
+                {
+                 "key": "session.id",
+                 "value": {
+                  "stringValue": "LEAKED-kvlist"
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
+             "key": "speed",
+             "value": {
+              "arrayValue": {
+               "values": [
+                {
+                 "stringValue": "LEAKED-array"
+                }
+               ]
+              }
+             }
+            },
+            {
+             "key": "gen_ai",
+             "value": {
+              "kvlistValue": {
+               "values": [
+                {
+                 "key": "system",
+                 "value": {
+                  "stringValue": "LEAKED-flattened"
+                 }
+                }
+               ]
+              }
+             }
+            },
+            {
              "key": "session.id",
              "value": {
               "stringValue": "s-1"
@@ -1498,6 +1624,54 @@
                "key": "cwd",
                "value": {
                 "stringValue": "LEAKED-cwd"
+               }
+              },
+              {
+               "key": "future_exemplar",
+               "value": {
+                "stringValue": "LEAKED-exemplar"
+               }
+              },
+              {
+               "key": "query_source",
+               "value": {
+                "kvlistValue": {
+                 "values": [
+                  {
+                   "key": "session.id",
+                   "value": {
+                    "stringValue": "LEAKED-kvlist"
+                   }
+                  }
+                 ]
+                }
+               }
+              },
+              {
+               "key": "speed",
+               "value": {
+                "arrayValue": {
+                 "values": [
+                  {
+                   "stringValue": "LEAKED-array"
+                  }
+                 ]
+                }
+               }
+              },
+              {
+               "key": "gen_ai",
+               "value": {
+                "kvlistValue": {
+                 "values": [
+                  {
+                   "key": "system",
+                   "value": {
+                    "stringValue": "LEAKED-flattened"
+                   }
+                  }
+                 ]
+                }
                }
               }
              ],
@@ -2324,6 +2498,54 @@
           }
          },
          {
+          "key": "future_span",
+          "value": {
+           "stringValue": "LEAKED-span"
+          }
+         },
+         {
+          "key": "query_source",
+          "value": {
+           "kvlistValue": {
+            "values": [
+             {
+              "key": "session.id",
+              "value": {
+               "stringValue": "LEAKED-kvlist"
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
+          "key": "speed",
+          "value": {
+           "arrayValue": {
+            "values": [
+             {
+              "stringValue": "LEAKED-array"
+             }
+            ]
+           }
+          }
+         },
+         {
+          "key": "gen_ai",
+          "value": {
+           "kvlistValue": {
+            "values": [
+             {
+              "key": "system",
+              "value": {
+               "stringValue": "LEAKED-flattened"
+              }
+             }
+            ]
+           }
+          }
+         },
+         {
           "key": "tool_name",
           "value": {
            "stringValue": "Bash"
@@ -2333,6 +2555,12 @@
           "key": "session.id",
           "value": {
            "stringValue": "s-1"
+          }
+         },
+         {
+          "key": "gen_ai.usage.input_tokens",
+          "value": {
+           "stringValue": "12"
           }
          }
         ],
@@ -2374,6 +2602,12 @@
             "key": "attempt",
             "value": {
              "stringValue": "1"
+            }
+           },
+           {
+            "key": "client_request_id",
+            "value": {
+             "stringValue": "r-1"
             }
            },
            {
@@ -2464,6 +2698,54 @@
             "key": "cwd",
             "value": {
              "stringValue": "LEAKED-cwd"
+            }
+           },
+           {
+            "key": "future_spanevent",
+            "value": {
+             "stringValue": "LEAKED-spanevent"
+            }
+           },
+           {
+            "key": "query_source",
+            "value": {
+             "kvlistValue": {
+              "values": [
+               {
+                "key": "session.id",
+                "value": {
+                 "stringValue": "LEAKED-kvlist"
+                }
+               }
+              ]
+             }
+            }
+           },
+           {
+            "key": "speed",
+            "value": {
+             "arrayValue": {
+              "values": [
+               {
+                "stringValue": "LEAKED-array"
+               }
+              ]
+             }
+            }
+           },
+           {
+            "key": "gen_ai",
+            "value": {
+             "kvlistValue": {
+              "values": [
+               {
+                "key": "system",
+                "value": {
+                 "stringValue": "LEAKED-flattened"
+                }
+               }
+              ]
+             }
             }
            }
           ],

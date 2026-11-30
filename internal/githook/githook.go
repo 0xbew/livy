@@ -27,8 +27,10 @@ import (
 // checked out; neither is a work boundary, so neither is recorded.
 func PostCheckout(args []string) (code int) {
 	defer func() {
-		if recover() != nil {
+		if p := recover(); p != nil {
 			code = 0
+			defer func() { _ = recover() }() // the error line may hit the same panic
+			record("ledger.error", fmt.Sprintf("reason=post-checkout: panic (%v); branch switch not recorded", p))
 		}
 	}()
 	if len(args) != 3 || args[2] != "1" {

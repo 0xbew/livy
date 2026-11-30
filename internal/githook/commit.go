@@ -50,7 +50,7 @@ func PostCommit(_ []string) (code int) {
 	e := rec.Event("commit.recorded")
 	e["commit_sha"] = sha
 	e["ticket_key"] = commitTicket(rec, sha, e["branch"])
-	if a, ok := committer(os.Getenv); ok {
+	if a, ok, _ := committer(os.Getenv); ok {
 		e["harness"], e["session_id"] = a.harness, a.session
 		switch id := lastPrompt(a); {
 		case id != "":
@@ -92,7 +92,7 @@ func PostRewrite(args []string, stdin *os.File) (code int) {
 	if !inScope(rec, "rewrite not recorded") {
 		return 0
 	}
-	a, agentCommitting := committer(os.Getenv)
+	a, agentCommitting, _ := committer(os.Getenv)
 	sc := bufio.NewScanner(stdin)
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())

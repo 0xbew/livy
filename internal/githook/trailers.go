@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -51,7 +52,10 @@ func PrepareCommitMsg(args []string) (code int) {
 	if len(args) < 1 || len(args) > 3 {
 		return 0 // not git calling: git passes the message file, then at most a source and a sha
 	}
-	if _, ok := committer(os.Getenv); !ok {
+	if _, ok, problem := committer(os.Getenv); !ok {
+		if problem != "" {
+			record("ledger.error", "reason=prepare-commit-msg: "+problem)
+		}
 		return 0 // a commit made by hand: nothing to read, nothing to write
 	}
 	source := ""
@@ -121,7 +125,7 @@ func stampFile(path, source, mode string) error {
 // stampMessage is msg with the committing agent's trailers added: none when no agent is
 // committing, and none on a merge or squash message, which describes other commits.
 func stampMessage(msg []byte, getenv func(string) string, source string, lookup func(agent) sessionFacts, mode string) ([]byte, error) {
-	a, ok := committer(getenv)
+	a, ok, _ := committer(getenv)
 	if !ok || source == "merge" || source == "squash" {
 		return msg, nil
 	}
@@ -173,21 +177,34 @@ func isComment(l, comment string) bool {
 	return strings.HasPrefix(l, comment)
 }
 
+// sessionID is the shape of a session id either harness names. The id is spliced into
+// transcript globs and the Agent-Session trailer line, so a glob character, a slash or a
+// newline must never pass.
+var sessionID = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
 // committer is the agent harness whose shell is making this commit. Both harnesses' variables
 // at once means one launched the other (Codex inherits CLAUDECODE and CLAUDE_CODE_SESSION_ID
 // from a Claude Code shell), and the environment cannot say which one is committing: no agent.
-func committer(getenv func(string) string) (agent, bool) {
+// A session id not of sessionID's shape is no agent either; problem then names the variable
+// and the value's length, never the value.
+func committer(getenv func(string) string) (a agent, ok bool, problem string) {
 	claude := getenv("CLAUDECODE") == "1" && getenv("CLAUDE_CODE_SESSION_ID") != ""
 	codex := getenv("CODEX_THREAD_ID")
+	name := "CODEX_THREAD_ID"
 	switch {
 	case claude && codex != "":
-		return agent{}, false
+		return agent{}, false, ""
 	case claude:
-		return agent{harness: harnessClaudeCode, session: getenv("CLAUDE_CODE_SESSION_ID")}, true
+		a, name = agent{harness: harnessClaudeCode, session: getenv("CLAUDE_CODE_SESSION_ID")}, "CLAUDE_CODE_SESSION_ID"
 	case codex != "":
-		return agent{harness: harnessCodex, session: codex}, true
+		a = agent{harness: harnessCodex, session: codex}
+	default:
+		return agent{}, false, ""
 	}
-	return agent{}, false
+	if !sessionID.MatchString(a.session) {
+		return agent{}, false, fmt.Sprintf("%s is not a session id (%d bytes); commit not attributed", name, len(a.session))
+	}
+	return a, true, ""
 }
 
 // trailerLines is the block in the org's order; a fact Livy did not record is left out.

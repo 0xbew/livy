@@ -179,14 +179,23 @@ func metadataToken(ctx context.Context) (string, error) {
 func doJSON(client *http.Client, req *http.Request, out any) error {
 	resp, err := client.Do(req)
 	if err != nil {
+		hideURLAddress(err)
 		return err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d %s", resp.StatusCode, strings.Join(strings.Fields(string(raw[:min(len(raw), 200)])), " "))
+		return fmt.Errorf("HTTP %d %s", resp.StatusCode, short(raw))
 	}
 	return json.Unmarshal(raw, out)
+}
+
+// hideURLAddress hides the address in a failed request's URL, which Go's error repeats: an
+// impersonation's URL names the service account.
+func hideURLAddress(err error) {
+	if ue, ok := errors.AsType[*url.Error](err); ok {
+		ue.URL = hideAddresses(ue.URL)
+	}
 }
 
 func nonEmpty(tok, what string) (string, error) {
