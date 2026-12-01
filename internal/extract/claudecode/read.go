@@ -35,7 +35,8 @@ func init() {
 		"bridge-session", "file-history-snapshot", "frame-link", "api-request-shape", "cost-state",
 		"custom-title", "agent-name", "artifact-autoreact-ledger", "file-history-delta", "tools-used",
 		"progress", "permission-mode", "artifact-comment-monitor", "relocated", "started", "result",
-		"session-owner", "fork-context-ref", "summary"} {
+		"session-owner", "fork-context-ref", "summary", "data-flow-records", "data-flow-incomplete",
+		"derived-from"} {
 		knownTypes[t] = true
 	}
 }

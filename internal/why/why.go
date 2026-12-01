@@ -268,7 +268,8 @@ func explainSession(c Commit, id string, at int, notPrevious map[string]bool, ev
 	if rec != nil {
 		end = at
 	}
-	in := window{events: events, id: id, from: s.From, to: s.To, prev: prev, end: end}.has
+	in := window{events: events, id: id, from: s.From, to: s.To, prev: prev, end: end,
+		at: ampTurnCalls(events, id, sessionCommits(c, s, notPrevious))}.has
 	untyped := notTyped(events, id)
 	typed := func(i int) bool { return in(i) && (events[i].Event != eventSubmitted || !untyped[events[i].PromptID]) }
 	// The hook's prompt ids first (Claude Code's own, as OTEL carries them), then the ids
@@ -346,12 +347,14 @@ func (s *Session) splitBriefs(briefs map[string]bool) {
 // window is one session's events behind a commit: after from (or, when prev is set, after the
 // previous commit's line) and up to to (or, when end is set, up to the commit's own line).
 // Between two commit.recorded lines it goes by ledger position: git and the ledger keep whole
-// seconds, so two commits in one second share a timestamp.
+// seconds, so two commits in one second share a timestamp. at is when a line counts when that is
+// not its own time (ampTurnCalls), by index.
 type window struct {
 	events    []Event
 	id        string
 	from, to  time.Time
 	prev, end int // -1 when unset
+	at        map[int]time.Time
 }
 
 func (w window) has(i int) bool {
@@ -359,6 +362,9 @@ func (w window) has(i int) bool {
 	t, ok := parseTS(e.TS)
 	if !ok || e.SessionID != w.id {
 		return false
+	}
+	if moved, found := w.at[i]; found {
+		t = moved
 	}
 	after, upTo := t.After(w.from), !t.After(w.to)
 	if w.prev >= 0 {

@@ -131,6 +131,8 @@ func Check(ctx context.Context, sinkFor func() (emit.Sink, error)) Report {
 	checkKeyFiles(&r)
 	checkDenylist(&r)
 	checkPrompts(&r, dir)
+	checkHeldTranscripts(&r, dir)
+	checkUsageWritten(&r, dir)
 	checkTranscriptRetention(&r)
 	checkOutsideRepo(&r, dir)
 

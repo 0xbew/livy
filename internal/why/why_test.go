@@ -102,6 +102,32 @@ func TestWindowEdges(t *testing.T) {
 			t.Errorf("Explain(ddd) = %+v, want the window to start at its ancestor ccc", got)
 		}
 	})
+	// A hosted orb's mid-turn commit priced at $0: Amp writes a turn's usage lines at its end,
+	// after a commit made during it. The turn counts once, in the window of its first commit.
+	t.Run("an Amp turn's calls, stamped at its end", func(t *testing.T) {
+		const thread = "T-1"
+		amp := func(event, ts string) Event {
+			return Event{Event: event, TS: ts, SessionID: thread, PromptID: "M-1", Harness: "amp", Model: "claude-opus-5-5", MessageID: event + ts}
+		}
+		events := []Event{
+			amp("prompt.submitted", "2026-11-12T10:00:00+00:00"),
+			amp("turn.ended", "2026-11-12T10:01:00+00:00"),
+			amp("usage.api_call", "2026-11-12T10:01:00+00:00"),
+			{Event: "usage.api_call", TS: "2026-11-12T10:01:00+00:00", SessionID: thread, PromptID: "M-1", Harness: "amp", MessageID: "M-3"},
+		}
+		mid := Commit{SHA: "mid", Committed: at("2026-11-12T10:00:39Z"), Sessions: []string{thread}}
+		second := Commit{SHA: "second", Committed: at("2026-11-12T10:00:50Z"), Sessions: []string{thread}, Ancestors: []Commit{mid}}
+		later := Commit{SHA: "later", Committed: at("2026-11-12T10:05:00Z"), Sessions: []string{thread}, Ancestors: []Commit{second, mid}}
+		for _, c := range []struct {
+			commit Commit
+			calls  int
+		}{{mid, 2}, {second, 0}, {later, 0}} {
+			got := Explain(c.commit, events)
+			if len(got.Sessions) != 1 || len(got.Sessions[0].Calls) != c.calls {
+				t.Errorf("Explain(%s) = %+v, want %d calls", c.commit.SHA, got, c.calls)
+			}
+		}
+	})
 }
 
 // Guards: a rebase crediting old work to the moment it was replayed. post-commit records the

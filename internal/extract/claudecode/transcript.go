@@ -271,7 +271,12 @@ func (s *transcriptScan) line(raw []byte) bool {
 
 // unrecognisedShape says why a record the scan must hold before is not recognised, or "".
 func (s *transcriptScan) unrecognisedShape(rec map[string]any, kind string, lineOffset int64) string {
-	inUsage := lineOffset >= s.start
+	return recordDrift(rec, kind, lineOffset >= s.start, lineOffset >= s.interactionStart)
+}
+
+// recordDrift says why a record is not one this reader recognises, or "": inUsage and
+// inInteractions say whether the record is past where the usage and interaction reads start.
+func recordDrift(rec map[string]any, kind string, inUsage, inInteractions bool) string {
 	if !knownTypes[kind] && inUsage {
 		if extract.IsName(kind) {
 			return "a record of the unknown type " + kind
@@ -281,7 +286,7 @@ func (s *transcriptScan) unrecognisedShape(rec map[string]any, kind string, line
 	if kind == "assistant" && inUsage && !usable(rec) {
 		return "an assistant record with no usage this extractor recognises"
 	}
-	if kind == "user" && lineOffset >= s.interactionStart && !userShapeKnown(rec) {
+	if kind == "user" && inInteractions && !userShapeKnown(rec) {
 		return unknownUserShape
 	}
 	return ""

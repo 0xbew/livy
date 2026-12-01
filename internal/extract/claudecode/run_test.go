@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,19 @@ func assistant(repo, id string, output int, ts string) map[string]any {
 		"version": "2.1.0", "timestamp": ts, "message": map[string]any{"id": id, "model": "m",
 			"content": []any{map[string]any{"type": "text", "text": "x"}},
 			"usage":   map[string]any{"input_tokens": 1, "output_tokens": output}}}
+}
+
+// noUsageRecords are record types Claude Code writes that carry no usage, shaped as real
+// transcripts write them (2.1.332 added these three). They must not hold the file.
+func noUsageRecords() []map[string]any {
+	return []map[string]any{
+		{"type": "data-flow-records", "v": 1, "sessionId": "s1", "records": []any{
+			map[string]any{"response_id": "msg_01", "listed": []any{}, "mark_sent_by": "e1"},
+			map[string]any{"tool_use_id": "toolu_01", "tool_name": "Bash", "no_message": true}}},
+		{"type": "data-flow-incomplete", "v": 1, "sessionId": "s1", "agentId": "a1", "codes": []any{1}},
+		{"type": "derived-from", "v": 1, "sessionId": "s1", "sessions": []any{
+			map[string]any{"id": "s0", "type": "fork", "via": "resume", "started": "s0"}}},
+	}
 }
 
 func writeLines(t *testing.T, path string, recs ...map[string]any) {
@@ -86,12 +100,14 @@ func run(t *testing.T, root, data string, now time.Time) {
 // TestFormatDriftHoldsTheFileAndSaysSoOnce guards contract rule 6: a record the reader does
 // not recognise must write a ledger.error naming the Claude Code version and stop that file
 // before it, never pass silently (the Python reader counted such calls as lost and read on) and never
-// repeat the error on every run while the file stays held.
+// repeat the error on every run while the file stays held. Record types that carry no usage
+// must read past, not hold: 2.1.332's three new types stalled every transcript they reached.
 func TestFormatDriftHoldsTheFileAndSaysSoOnce(t *testing.T) {
 	for name, bad := range map[string]map[string]any{
 		"assistant record without usage": {"type": "assistant", "cwd": "", "version": "9.9.9",
 			"timestamp": "2026-11-01T10:00:01.000Z", "message": map[string]any{"id": "m-bad", "usage_v2": map[string]any{}}},
 		"unknown record type": {"type": "brand_new_kind", "version": "9.9.9", "timestamp": "2026-11-01T10:00:01.000Z"},
+		"record with no type": {"version": "9.9.9", "timestamp": "2026-11-01T10:00:01.000Z"},
 		"user record without a message": {"type": "user", "version": "9.9.9", "timestamp": "2026-11-01T10:00:01.000Z",
 			"message_v2": map[string]any{"content": "x"}},
 		"user block of an unknown type": {"type": "user", "version": "9.9.9", "timestamp": "2026-11-01T10:00:01.000Z",
@@ -101,8 +117,9 @@ func TestFormatDriftHoldsTheFileAndSaysSoOnce(t *testing.T) {
 			repo, root, data := setup(t)
 			bad["cwd"] = repo
 			path := filepath.Join(root, "-p", "s1.jsonl")
-			writeLines(t, path, assistant(repo, "m-1", 3, "2026-11-01T10:00:00.000Z"),
-				assistant(repo, "m-2", 3, "2026-11-01T10:00:00.500Z"), bad,
+			writeLines(t, path, assistant(repo, "m-1", 3, "2026-11-01T10:00:00.000Z"))
+			writeLines(t, path, noUsageRecords()...)
+			writeLines(t, path, assistant(repo, "m-2", 3, "2026-11-01T10:00:00.500Z"), bad,
 				assistant(repo, "m-after", 4, "2026-11-01T10:00:02.000Z"))
 			old := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
 			run(t, root, data, old)
@@ -123,6 +140,14 @@ func TestFormatDriftHoldsTheFileAndSaysSoOnce(t *testing.T) {
 			}
 			if len(errs) != 1 || !strings.Contains(errs[0], "Claude Code 9.9.9") {
 				t.Errorf("errors %q, want one naming Claude Code 9.9.9 across two runs", errs)
+			}
+			// doctor reads the hold from state: an ok doctor hid four days of held transcripts.
+			want := Held{Files: 1, Shapes: 1, Types: map[string]int{}}
+			if kind, _ := bad["type"].(string); kind != "" && !knownTypes[kind] {
+				want = Held{Files: 1, Types: map[string]int{kind: 1}}
+			}
+			if got := LoadProgress(data).Held([]string{root}); !reflect.DeepEqual(got, want) {
+				t.Errorf("Held = %+v, want %+v", got, want)
 			}
 		})
 	}

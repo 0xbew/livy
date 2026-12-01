@@ -93,20 +93,23 @@ func waitingClaudeLines(dir string) waiting {
 }
 
 func (w *waiting) add(path string) {
-	f, err := os.Open(path)
+	w.unread = !eachLine(path, w.count) || w.unread
+}
+
+// eachLine calls f on every line of the ledger file at path; false when the file exists but
+// could not be read to its end. A missing file has no lines.
+func eachLine(path string, f func([]byte)) bool {
+	fh, err := os.Open(path)
 	if err != nil {
-		w.unread = w.unread || !errors.Is(err, fs.ErrNotExist)
-		return
+		return errors.Is(err, fs.ErrNotExist)
 	}
-	defer func() { _ = f.Close() }() // read-only: a close error loses nothing
-	sc := bufio.NewScanner(f)
+	defer func() { _ = fh.Close() }() // read-only: a close error loses nothing
+	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, 1024*1024), 16*1024*1024)
 	for sc.Scan() {
-		w.count(sc.Bytes())
+		f(sc.Bytes())
 	}
-	if sc.Err() != nil {
-		w.unread = true
-	}
+	return sc.Err() == nil
 }
 
 // count adds one ledger line when it is a Claude Code turn.ended or tool.call not counted yet.
