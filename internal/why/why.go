@@ -15,7 +15,7 @@ import (
 type Commit struct {
 	SHA       string
 	Committed time.Time
-	Sessions  []string // Agent-Session trailer values
+	Sessions  []string // Agent-Session trailer values, then the Amp-Thread-ID threads, each once
 	Harness   string   // Agent-Harness trailer
 	Model     string   // Agent-Model trailer
 	Parents   int      // how many parents it has: 2 or more for a merge commit

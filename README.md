@@ -42,8 +42,11 @@ what a fast judgment model would decide about the agent's next move.
   folder goes out as `scope_dir_hash`, and a plugin's name as its sha256 unless it is public.
   A Skill tool load Livy cannot hash (a built-in skill, a plugin's files) is recorded without a
   hash, and a `ledger.error` says why. A typed `/name` is recorded only when a SKILL.md for it is
-  on disk: otherwise it is a built-in command or ordinary text. Amp names the folder it loaded a
-  skill from, so its loads are hashed from that folder, built-in ones too (`scope` `builtin`).
+  on disk: otherwise it is a built-in command or ordinary text. Amp's plugin events fire for its
+  `skill` tool, and an Amp load is written from that tool's result (`trigger` `agent`). Amp names the
+  folder it loaded a skill from, so its loads are hashed from that folder, built-in ones too (`scope`
+  `builtin`). A skill from the person's or the workspace's Amp skill repo is `user` or `workspace`,
+  and one from any other owner in Amp's skill cache is `other`, never that owner's name.
   Extraction also writes a Claude Code agent's skill uses from its transcript (`source`
   `transcript`): each Skill tool call that worked (`trigger` `agent`) and each Read of a
   `skills/<name>/SKILL.md` (`trigger` `read`), with no hash. It catches what the hook cannot see: a
@@ -284,8 +287,9 @@ livy why --per-prompt <sha>  # also one line per prompt
 livy why --json A..B    # one JSON document instead of text (below)
 ```
 
-For each commit it prints the agent sessions behind it (from its `commit.recorded` line and its
-`Agent-Session` trailers) and, per session, the work since the session's previous commit on the
+For each commit it prints the agent sessions behind it (from its `commit.recorded` line, its
+`Agent-Session` trailers and the Amp threads its `Amp-Thread-ID` trailers name: an http(s) thread
+URL on any host, or a bare `T-…` id as Amp writes it; any other value names no session) and, per session, the work since the session's previous commit on the
 same branch: the prompt ids, the tools run, the calls and tokens per model, and the ticket key.
 A prompt is one a person typed. Claude Code's prompt hook also fires for a subagent's hand-back, a
 task notification and a scheduled or meta prompt, so a `prompt.submitted` line counts only when
@@ -296,6 +300,8 @@ The opening prompt of a session another session launched (its `session.started` 
 parent session, from the launcher's `LIVY_PARENT_SESSION`) was written by that launcher's agent,
 not a person: it is listed apart, as `agent briefs` (`agent_brief_ids` in `--json`), and is not one
 of the window's prompts.
+Trailers are unauthenticated text that a cherry-pick, a revert or a reused message copies, so a
+copied `Agent-Session` or `Amp-Thread-ID` credits that session's window to the new commit too.
 The first commit a session makes on a branch takes the work since the branch was last checked out (its newest
 `work.started` line) or since the session's previous commit by trailers, whichever is later; with
 neither, since the session's previous commit on any branch; only with none of these, the whole session. A commit a
@@ -358,8 +364,9 @@ Sentences for people (`window_basis`, `label`, `summary`, `problem`) sit beside 
 counts for code (`window_basis_kind`, `kind`, `read.events`); read the latter. The exit status is
 the text report's: 1 when `read.unread` names something that could not be read.
 
-- `livy.why/1`: `commits[]` (`sha`, `committed`, `trailers` (`agent_sessions`, `agent_harness`,
-  `agent_model`), `sessions[]` with `session_id`, `harness`, `ticket_key`, `window_from`,
+- `livy.why/1`: `commits[]` (`sha`, `committed`, `trailers` (`agent_sessions`: the `Agent-Session`
+  values, then the `Amp-Thread-ID` threads, each once; `agent_harness`: `amp` when there is no
+  `Agent-Harness` and every session is an Amp thread; `agent_model`), `sessions[]` with `session_id`, `harness`, `ticket_key`, `window_from`,
   `window_to`, `window_basis_kind` (`recorded`, `trailer`, `checkout`, `any_branch`, `none` or
   `other`) and `window_basis_sha` (the commit `recorded`, `trailer` and `any_branch` name; `""`
   for the others), every `prompt_ids`, `tools`, `models` (calls and tokens per model) and
@@ -444,6 +451,10 @@ none); `cache_classes` counts the calls by cache class (and `unclassified`, a ca
 `tokens_rewritten`) is the `unexplained` misses under 5 minutes after the previous call that wrote
 at least 10,000 tokens to the cache while reading back under half of the previous prefix. No miss
 is priced.
+
+`unrecorded_sessions[]` lists each session the commits name that has no line on this machine
+(`session_id`, and the `commits` naming it): a teammate's thread, or one recorded on another machine.
+Its work and cost are unknown, not none.
 
 `empty_windows[]` lists each commit's session window with no model call in the ledger (`commit`,
 `session_id`, `kind`, `reason`), so a reader shows that window's calls, tools and time as unknown,

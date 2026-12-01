@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xbew/livy/internal/ampid"
 	"github.com/0xbew/livy/internal/extract/claudecode"
 	"github.com/0xbew/livy/internal/hook"
 	"github.com/0xbew/livy/internal/ledger"
@@ -65,20 +66,22 @@ func recordedFacts(a agent, source string) sessionFacts {
 	return f
 }
 
-// previousCommit is when the newest commit at or behind from carrying this session's
-// Agent-Session trailer was committed (the date `livy why` reads); the zero time (the whole
-// session) when there is none or git cannot say, which can only leave the model unstamped.
+// previousCommit is when the newest commit at or behind from naming this session in an
+// Agent-Session or Amp-Thread-ID trailer was committed (the date `livy why` reads); the zero
+// time (the whole session) when there is none or git cannot say, which can only leave the model
+// unstamped.
 func previousCommit(session, from string) time.Time {
-	// --grep only narrows the walk: it also matches a message that quotes the trailer in its
-	// body, so each candidate's parsed trailer must name the session exactly.
-	out, err := gitRun(hookTimeout(), nil, "log", "--format=%cI%x00%(trailers:key=Agent-Session,valueonly,separator=%x00)%x1e",
-		"--fixed-strings", "--grep=Agent-Session: "+session, from, "--")
+	// --grep only narrows the walk to messages holding the id anywhere (an Amp-Thread-ID holds it
+	// inside a URL), so each candidate's parsed trailers must name the session exactly.
+	format := "%cI%x00" + ampid.TrailerValues("Agent-Session") + "%x00" + ampid.TrailerValues(ampid.Trailer) + "%x1e"
+	out, err := gitRun(hookTimeout(), nil, "log", "--format="+format, "--fixed-strings", "--grep="+session, from, "--")
 	if err != nil {
 		return time.Time{}
 	}
 	for rec := range strings.SplitSeq(string(out), "\x1e") {
-		date, sessions, _ := strings.Cut(strings.TrimSpace(rec), "\x00")
-		if !slices.Contains(strings.Split(sessions, "\x00"), session) {
+		date, rest, _ := strings.Cut(strings.TrimSpace(rec), "\x00")
+		sessions, threads, _ := strings.Cut(rest, "\x00")
+		if !names(session, strings.Split(sessions, ampid.ValueSep), strings.Split(threads, ampid.ValueSep)) {
 			continue
 		}
 		t, err := time.Parse(time.RFC3339, date)
@@ -88,6 +91,18 @@ func previousCommit(session, from string) time.Time {
 		return t
 	}
 	return time.Time{}
+}
+
+// names reports whether a commit's Agent-Session values or the threads its Amp-Thread-ID values
+// name include session.
+func names(session string, agentSessions, ampThreads []string) bool {
+	if slices.Contains(agentSessions, session) {
+		return true
+	}
+	return slices.ContainsFunc(ampThreads, func(v string) bool {
+		id, ok := ampid.ID(v)
+		return ok && id == session
+	})
 }
 
 // ledgerLine is the part of a ledger line that says which model a session used.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,5 +111,50 @@ func TestWhyJSON(t *testing.T) {
 	s := got.Commits[0].Sessions[0]
 	if s.ID != "s-1" || s.WindowFrom != nil || s.WindowTo != "2026-11-12T10:10:00Z" || len(s.Prompts) != 1 || s.Prompts[0] != "p-1" || s.Tools == nil || got.Read.Unread == nil {
 		t.Errorf("session = %+v, read.unread %v; want s-1 from the session's start (null) to 10:10:00Z, prompt p-1, tools {} and unread [] not null", s, got.Read.Unread)
+	}
+}
+
+// Guards: every commit Amp makes in a hosted orb showed no session and $0, because Amp marks its
+// commits with an Amp-Thread-ID trailer (a thread URL, the message below is the real one's shape)
+// and why read only Agent-Session. A URL may carry a query, a fragment, a trailing slash or a
+// comma, which the old comma separator split; anything not a thread names no session.
+func TestAmpThreadTrailer(t *testing.T) {
+	twoCommitRepo(t)
+	const id = "T-01a00000-0000-7000-8000-00000000a001"
+	const other = "T-01a00000-0000-7000-8000-00000000a002"
+	const url = "https://ampcode.com/threads/" + id
+	for _, tc := range []struct {
+		name, msg, harness string
+		sessions           []string
+	}{
+		{name: "the orb's commit", msg: "Greet empty name as stranger\n\nAmp-Thread-ID: " + url +
+			"\nCo-authored-by: <owner> <<owner email>>\n", sessions: []string{id}, harness: "amp"},
+		{name: "neither trailer", msg: "Greet empty name as stranger\n\nCo-authored-by: <owner> <<owner email>>\n"},
+		{name: "both trailers, Agent-Session first", msg: "x\n\nAgent-Session: s-1\nAgent-Harness: claude-code@2.1.319\nAmp-Thread-ID: " + url + "\n",
+			sessions: []string{"s-1", id}, harness: "claude-code@2.1.319"},
+		{name: "both trailers, no Agent-Harness: no harness guessed", msg: "x\n\nAgent-Session: s-1\nAmp-Thread-ID: " + url + "\n",
+			sessions: []string{"s-1", id}},
+		{name: "one thread in both trailers counts once", msg: "x\n\nAgent-Session: " + id + "\nAmp-Thread-ID: " + url + "\n",
+			sessions: []string{id}, harness: "amp"},
+		{name: "query, fragment and trailing slash", msg: "x\n\nAmp-Thread-ID: " + url + "/?x=1#y\n", sessions: []string{id}, harness: "amp"},
+		{name: "a comma in the URL", msg: "x\n\nAmp-Thread-ID: " + url + "?a=1,2\n", sessions: []string{id}, harness: "amp"},
+		{name: "a bare thread id", msg: "x\n\nAmp-Thread-ID: " + id + "\n", sessions: []string{id}, harness: "amp"},
+		{name: "every Amp-Thread-ID line", msg: "x\n\nAmp-Thread-ID: " + url + "\nAmp-Thread-ID: https://amp.example.test/threads/" + other + "\n",
+			sessions: []string{id, other}, harness: "amp"},
+		{name: "a comma-joined Agent-Session still splits", msg: "x\n\nAgent-Session: s-1, s-2\n", sessions: []string{"s-1", "s-2"}},
+		{name: "not a thread URL", msg: "x\n\nAmp-Thread-ID: https://ampcode.com/settings/" + id + "\n"},
+		{name: "a thread URL with no thread id", msg: "x\n\nAmp-Thread-ID: https://ampcode.com/threads/T-abc\n"},
+		{name: "a percent-encoded thread id, which the hook's grep cannot find", msg: "x\n\nAmp-Thread-ID: https://ampcode.com/threads/T-01a00000%2D0000-7000-8000-00000000a001\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gitRun(t, "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", tc.msg)
+			c, err := commitFacts("HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(c.Sessions, tc.sessions) || c.Harness != tc.harness {
+				t.Errorf("commit %q: sessions %q, harness %q; want %q, %q", tc.msg, c.Sessions, c.Harness, tc.sessions, tc.harness)
+			}
+		})
 	}
 }

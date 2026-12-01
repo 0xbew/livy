@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/0xbew/livy/internal/ampid"
 	"github.com/0xbew/livy/internal/gitinfo"
 	"github.com/0xbew/livy/internal/hook"
 )
@@ -269,6 +270,7 @@ func apiCommit(pc prCommit, ancestors []Commit) Commit {
 	if err != nil {
 		return c
 	}
+	var sessions, threads []string
 	for line := range strings.SplitSeq(out, "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
@@ -277,13 +279,16 @@ func apiCommit(pc prCommit, ancestors []Commit) Commit {
 		value = strings.TrimSpace(value)
 		switch strings.ToLower(strings.TrimSpace(key)) {
 		case "agent-session":
-			c.Sessions = append(c.Sessions, value)
+			sessions = append(sessions, value)
 		case "agent-harness":
 			c.Harness = cmp.Or(c.Harness, value)
 		case "agent-model":
 			c.Model = cmp.Or(c.Model, value)
+		case strings.ToLower(ampid.Trailer):
+			threads = append(threads, value)
 		}
 	}
+	c.addSessions(sessions, threads)
 	return c
 }
 

@@ -510,7 +510,9 @@
     "user",
     "plugin",
     "managed",
-    "builtin"
+    "builtin",
+    "workspace",
+    "other"
    ]
   },
   "scope_dir_hash": {

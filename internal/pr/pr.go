@@ -67,6 +67,16 @@ type Doc struct {
 	// EmptyWindows are the commits' session windows with no model call in the ledger, each with why,
 	// so a reader says the window's calls, tools and time are unknown and why, never 0.
 	EmptyWindows []EmptyWindow `json:"empty_windows"`
+	// UnrecordedSessions are the sessions the commits' trailers name that have no line on this
+	// machine (another person's, or another machine's), so a reader says their work is unknown,
+	// never that no agent worked or that it cost $0.
+	UnrecordedSessions []UnrecordedSession `json:"unrecorded_sessions"`
+}
+
+// UnrecordedSession is one session with no ledger line here, and the commits that name it.
+type UnrecordedSession struct {
+	SessionID string   `json:"session_id"`
+	Commits   []string `json:"commits"`
 }
 
 // EmptyWindow is one session window with no model call line: the commit and session, a fixed
@@ -223,7 +233,33 @@ func assemble(o options, facts []why.Commit, ld loaded) Doc {
 	doc.Skills = skillsIn(explained, ld.events)
 	doc.SkillsInContext = skillsInContext(explained, ld.events, doc.Skills)
 	doc.Cost = costOf(explained, ld.events)
+	doc.UnrecordedSessions = unrecordedSessions(explained, ld.events)
 	return doc
+}
+
+// unrecordedSessions is each session behind the commits that no event names, with the commits
+// naming it, in the order the commits name them.
+func unrecordedSessions(explained []why.Explained, events []why.Event) []UnrecordedSession {
+	recorded := map[string]bool{}
+	for _, e := range events {
+		recorded[e.SessionID] = true
+	}
+	out := []UnrecordedSession{}
+	for _, ex := range explained {
+		for _, s := range ex.Report.Sessions {
+			if recorded[s.ID] {
+				continue
+			}
+			i := slices.IndexFunc(out, func(u UnrecordedSession) bool { return u.SessionID == s.ID })
+			if i < 0 {
+				out, i = append(out, UnrecordedSession{SessionID: s.ID}), len(out)
+			}
+			if !slices.Contains(out[i].Commits, ex.Commit.SHA) {
+				out[i].Commits = append(out[i].Commits, ex.Commit.SHA)
+			}
+		}
+	}
+	return out
 }
 
 // workers bounds how many commits are read from git, or explained, at once.

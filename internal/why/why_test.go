@@ -61,9 +61,9 @@ func TestExplain(t *testing.T) {
 // counts like any other: git log leaves that field empty.
 func TestWindowFromTrailers(t *testing.T) {
 	sep := "\x00"
-	out := "ccc" + sep + "2026-11-12T10:00:00Z" + sep + "s-1" + sep + "claude-code@2" + sep + "" + "\x1e\n" +
-		"bbb" + sep + "2026-11-12T10:00:00Z" + sep + "s-2" + sep + "" + sep + "" + "\x1e\n" +
-		"aaa" + sep + "2026-11-12T10:30:00Z" + sep + "s-1" + sep + "" + sep + "" + "\x1e\n"
+	out := "ccc" + sep + "2026-11-12T10:00:00Z" + sep + "s-1" + sep + "claude-code@2" + sep + "" + sep + "" + "\x1e\n" +
+		"bbb" + sep + "2026-11-12T10:00:00Z" + sep + "s-2" + sep + "" + sep + "" + sep + "" + "\x1e\n" +
+		"aaa" + sep + "2026-11-12T10:30:00Z" + sep + "s-1" + sep + "" + sep + "" + sep + "" + "\x1e\n"
 	ancestors := parseLog(out)
 	if len(ancestors) != 3 {
 		t.Fatalf("parseLog read %d commits, want 3: %+v", len(ancestors), ancestors)

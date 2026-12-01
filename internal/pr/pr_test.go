@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,6 +24,9 @@ const (
 	shaB          = "bbbb000000000000000000000000000000000002"
 	shaC          = "cccc000000000000000000000000000000000003"
 	shaD          = "dddd000000000000000000000000000000000004"
+	shaE          = "eeee0000000000000000" + "00000000000000000005"
+	// unrecorded is a thread a commit names that has no line on this machine: a teammate's.
+	unrecorded = "T-01a00000-0000-7000-8000-00000000a001"
 )
 
 var fixtureLedger = []string{
@@ -66,6 +70,8 @@ func write(t *testing.T, path string, data []byte) {
 // line on the machine. `livy pr` reads only the index's keys for the PR, and must give the
 // answer the full scan gives: same sessions, windows, prompts, tokens, spans, rework and
 // skills. The fixture sits in shipped segments, not the live ledger, so only the index carries it.
+// Also guards: a commit naming a session this machine has no line for (a teammate's Amp thread)
+// read as $0 and no agent; it is listed in unrecorded_sessions.
 func TestIndexAnswersAsTheScan(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("LIVY_DIR", dir)
@@ -83,6 +89,7 @@ func TestIndexAnswersAsTheScan(t *testing.T) {
 		{SHA: shaC, Committed: utc(t, "2026-11-16T14:20:56Z"), Sessions: []string{claudeSession}, Parents: 1,
 			Ancestors: []why.Commit{{SHA: shaA, Committed: utc(t, "2026-11-16T14:20:39Z"), Sessions: []string{claudeSession}}}},
 		{SHA: shaD, Committed: utc(t, "2026-11-16T14:21:50Z"), Sessions: []string{codexSession}, Parents: 1},
+		{SHA: shaE, Committed: utc(t, "2026-11-16T14:22:00Z"), Sessions: []string{unrecorded}, Harness: "amp", Parents: 1},
 	}
 	o := options{repo: "o/r", branch: "feat/x", top: 20000}
 	ld, ok := fromIndex(dir, facts)
@@ -97,6 +104,18 @@ func TestIndexAnswersAsTheScan(t *testing.T) {
 		if !strings.Contains(want, has) {
 			t.Errorf("the scan's answer lacks %s, so the comparison proves nothing:\n%s", has, want)
 		}
+	}
+	var doc struct {
+		Unrecorded []struct {
+			SessionID string   `json:"session_id"`
+			Commits   []string `json:"commits"`
+		} `json:"unrecorded_sessions"`
+	}
+	if err := json.Unmarshal([]byte(got), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Unrecorded) != 1 || doc.Unrecorded[0].SessionID != unrecorded || !slices.Equal(doc.Unrecorded[0].Commits, []string{shaE}) {
+		t.Errorf("unrecorded_sessions = %+v, want only %s, named by %s", doc.Unrecorded, unrecorded, shaE)
 	}
 }
 

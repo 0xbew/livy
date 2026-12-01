@@ -20,10 +20,16 @@ const (
 	skillLoadedEvent  = "skill.loaded"
 	triggerAgent      = "agent"
 	hashDiskAfterLoad = "disk-after-load"
-	// officialOwner is the owner folder Amp keeps its own skills under, in its global-skills cache:
-	// <cache>/amp/global-skills/<host>/official/<name>@<version>.
-	officialOwner = "official"
 )
+
+// cacheOwners are the scopes of the owner folders in Amp's global-skills cache,
+// <cache>/amp/global-skills/<host>/<owner>/<name>@<version>: Amp's own skills, the person's skill repo
+// and the workspace's. A skill under any other owner is ScopeOther, so the owner's name is never kept.
+var cacheOwners = map[string]skill.Scope{
+	"official":  skill.ScopeBuiltin,
+	"user":      skill.ScopeUser,
+	"workspace": skill.ScopeWorkspace,
+}
 
 // skillMarkers are the folders that hold a project's skills folder: <folder>/<marker>/skills/<name>.
 var skillMarkers = map[string]bool{".agents": true, ".claude": true}
@@ -123,18 +129,19 @@ func joinWhy(a, b string) string {
 // scopeOf is where an Amp skill came from, and for a project skill below the repository root, the
 // repo-relative folder it belongs to. Scope "" is a folder in no place Livy knows. A `plugin:name`
 // skill is a plugin's, wherever its folder is. Amp's global-skills cache is checked before home,
-// which holds it; a skill there that is not Amp's own is in no place Livy knows.
+// which holds it; its scope is read from the owner folder (cacheOwners).
 func scopeOf(n skill.Name, dir string, p places) (skill.Scope, string) {
 	if n.Prefix != "" {
 		return skill.ScopePlugin, ""
 	}
 	dir = resolved(dir)
 	if rel, ok := under(dir, filepath.Join(p.cache, "global-skills")); ok {
-		parts := strings.Split(rel, "/")
-		if len(parts) > 2 && parts[1] == officialOwner {
-			return skill.ScopeBuiltin, ""
+		if parts := strings.Split(rel, "/"); len(parts) > 2 {
+			if scope, ok := cacheOwners[parts[1]]; ok {
+				return scope, ""
+			}
 		}
-		return "", ""
+		return skill.ScopeOther, ""
 	}
 	if _, ok := under(dir, p.top); ok {
 		return skill.ScopeProject, projectFolder(dir, resolved(p.top))

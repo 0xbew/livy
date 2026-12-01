@@ -25,6 +25,10 @@ const (
 	ScopePlugin  Scope = "plugin"
 	// ScopeBuiltin is a skill the harness ships itself (Amp's official skills).
 	ScopeBuiltin Scope = "builtin"
+	// ScopeWorkspace is a skill from the skill repo Amp shares across a workspace.
+	ScopeWorkspace Scope = "workspace"
+	// ScopeOther is a skill from an owner in Amp's skill cache that Livy has no scope for.
+	ScopeOther Scope = "other"
 )
 
 // skillFile is the file Claude Code loads from a skill's folder.

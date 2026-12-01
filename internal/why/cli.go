@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/0xbew/livy/internal/ampid"
 	"github.com/0xbew/livy/internal/emit"
 	"github.com/0xbew/livy/internal/hook"
 	"github.com/0xbew/livy/internal/ledger"
@@ -176,13 +177,12 @@ func emptyRange(rev string) error {
 	return fmt.Errorf("%s names no commits: %s is behind %s; did you mean %s..%s?", rev, b, a, b, a)
 }
 
-// Each commit's facts come in one field per NUL and end with a record separator; trailers with
-// several values are comma-joined.
-const commitFormat = "%H%x00%cI%x00%(trailers:key=Agent-Session,valueonly,separator=%x2C)%x00" +
-	"%(trailers:key=Agent-Harness,valueonly,separator=%x2C)%x00%(trailers:key=Agent-Model,valueonly,separator=%x2C)%x1e"
+// Each commit's facts come in one field per NUL and end with a record separator.
+var commitFormat = "%H%x00%cI%x00" + ampid.TrailerValues("Agent-Session") + "%x00" + ampid.TrailerValues("Agent-Harness") +
+	"%x00" + ampid.TrailerValues("Agent-Model") + "%x00" + ampid.TrailerValues(ampid.Trailer) + "%x1e"
 
 // commitFields is how many fields commitFormat writes.
-const commitFields = 5
+const commitFields = 6
 
 // logArgs pin what git log prints whatever the user's config says.
 var logArgs = []string{"-c", "log.showSignature=false", "log", "--no-show-signature", "--format=" + commitFormat}
@@ -238,17 +238,37 @@ func parseCommit(rec string) (Commit, bool) {
 		return Commit{}, false
 	}
 	c := Commit{SHA: f[0], Committed: t.UTC(), Harness: firstOf(f[3]), Model: firstOf(f[4])}
-	for s := range strings.SplitSeq(f[2], ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			c.Sessions = append(c.Sessions, s)
-		}
-	}
+	c.addSessions(strings.Split(f[2], ampid.ValueSep), strings.Split(f[5], ampid.ValueSep))
 	return c, true
 }
 
 func firstOf(list string) string {
-	v, _, _ := strings.Cut(list, ",")
+	v, _, _ := strings.Cut(list, ampid.ValueSep)
 	return strings.TrimSpace(v)
+}
+
+// addSessions sets c's sessions from its Agent-Session values (a value may list several,
+// comma-separated), then the thread each Amp-Thread-ID value names, each once. A commit with no Agent-Harness whose sessions are all
+// Amp threads is Amp's; a mixed one is left without a harness rather than given one.
+func (c *Commit) addSessions(agentSessions, ampThreads []string) {
+	add := func(id string) {
+		if id != "" && !slices.Contains(c.Sessions, id) {
+			c.Sessions = append(c.Sessions, id)
+		}
+	}
+	for _, v := range agentSessions {
+		for s := range strings.SplitSeq(v, ",") {
+			add(strings.TrimSpace(s))
+		}
+	}
+	for _, v := range ampThreads {
+		if id, ok := ampid.ID(v); ok {
+			add(id)
+		}
+	}
+	if c.Harness == "" && len(c.Sessions) > 0 && !slices.ContainsFunc(c.Sessions, func(s string) bool { return !ampid.IsID(s) }) {
+		c.Harness = ampid.Harness
+	}
 }
 
 // explainCommit is sha's report. A commit no agent session is found behind is looked up as a
@@ -512,9 +532,9 @@ func write(w io.Writer, e Explained, v view) {
 	fmt.Fprintf(w, "commit %s  committed %s\n", short(c.SHA), c.Committed.Format(time.RFC3339))
 	trailers := "none"
 	if len(c.Sessions) > 0 {
-		trailers = "Agent-Session " + strings.Join(c.Sessions, ", ")
+		trailers = "Agent-Session/Amp-Thread-ID " + strings.Join(c.Sessions, ", ")
 		if c.Harness != "" {
-			trailers += "; Agent-Harness " + c.Harness
+			trailers += "; harness " + c.Harness
 		}
 		if c.Model != "" {
 			trailers += "; Agent-Model " + c.Model
@@ -525,7 +545,7 @@ func write(w io.Writer, e Explained, v view) {
 		fmt.Fprintf(w, "  earlier commits unread (%s): a session's window may start too early\n", c.AncestorProblem)
 	}
 	if len(r.Sessions) == 0 {
-		fmt.Fprintln(w, "  no agent session: no Agent-Session trailer and no commit.recorded line for it here")
+		fmt.Fprintln(w, "  no agent session: no session in an Agent-Session or Amp-Thread-ID trailer and no commit.recorded line for it here")
 	}
 	for _, s := range r.Sessions {
 		writeSession(w, s, v)
