@@ -114,25 +114,50 @@ func quoteMarks(s string, q byte) int {
 func Error(err error) string { return Text(err.Error()) }
 
 // pathStart is the index of the first local path in s, or -1: a "/" that begins a word,
-// whatever follows it, or a "~" that begins a word and runs to a "/" ("~/", "~alice/"). A word
-// begins at the start of s or after any character but a letter, a digit or wordPunct, so
-// "fork/exec", "owner/repo" and "MB/s" stay, and a path after a colon, backtick, brace or
-// curly quote is cut. A file URL's path begins after "file:", a colon. The "//" of a
-// networkSchemes URL is skipped: what follows it is a host, not this machine's folders.
+// whatever follows it, a "~" that begins a word and runs to a "/" ("~/", "~alice/"), or a
+// Windows path that begins a word (windowsPath). A word begins at the start of s or after any
+// character but a letter, a digit or wordPunct, so "fork/exec", "owner/repo" and "MB/s" stay,
+// and a path after a colon, backtick, brace or curly quote is cut. A file URL's path begins
+// after "file:", a colon. The "//" of a networkSchemes URL is skipped: what follows it is a
+// host, not this machine's folders.
 func pathStart(s string) int {
 	for i := 0; i < len(s); i++ {
-		if s[i] != '/' && s[i] != '~' || !wordStart(s, i) {
+		c := s[i]
+		if c != '/' && c != '~' && c != '\\' && !asciiLetter(c) || !wordStart(s, i) {
 			continue
 		}
 		switch {
-		case s[i] == '/' && networkURL(s, i):
+		case c == '/' && networkURL(s, i):
 			i++
-		case s[i] == '/', tildePath(s[i+1:]):
+		case c == '/', c == '~' && tildePath(s[i+1:]), windowsPath(s[i:]):
 			return i
 		}
 	}
 	return -1
 }
+
+// windowsPath is whether s begins with a Windows path: a drive (`C:\`, "C:/") or a share
+// (`\\host\`), as a Windows OS error names a home folder (`C:\Users\alice\...`).
+func windowsPath(s string) bool {
+	if len(s) >= 3 && asciiLetter(s[0]) && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+		return true
+	}
+	host, ok := strings.CutPrefix(s, `\\`)
+	if !ok {
+		return false
+	}
+	for i, r := range host {
+		if r == '\\' {
+			return i > 0
+		}
+		if !wordRune(r) {
+			return false
+		}
+	}
+	return false
+}
+
+func asciiLetter(c byte) bool { return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' }
 
 // networkURL is whether s[i:] is the "//" after a networkSchemes scheme, a whole word.
 func networkURL(s string, i int) bool {

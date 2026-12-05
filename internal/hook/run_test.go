@@ -161,7 +161,8 @@ func TestEveryFailureExitsZeroAndIsSaid(t *testing.T) {
 		}
 	})
 	t.Run("a ledger.error about a file keeps the operation and the cause, not the path", func(t *testing.T) {
-		// Guards: an OS error's path, which names a person's home folder, shipped in a ledger.error.
+		// Guards: an OS error's path, which names a person's home folder, or an email address
+		// shipped in a ledger.error (a Windows home folder and an address were written as is).
 		var phrases []string
 		for e := syscall.Errno(1); e < 256; e++ {
 			phrases = append(phrases, e.Error())
@@ -189,6 +190,7 @@ func TestEveryFailureExitsZeroAndIsSaid(t *testing.T) {
 			{"a first folder starting with (", "Q3", nil, "open /(x)%s: EOF", "open: EOF"},
 			{"after a curly quote", "Q3", nil, "open \u201c%s\u201d failed", "open \u201c(path removed)"},
 			{"an apostrophe before a quoted path", "Q3", nil, "can't open '%s'", "can't open (path removed)"},
+			{"an email and a Windows home folder", "Q3", nil, `push as jane.doe@example.com: open C:\Users\jane%s: EOF`, "push as [email]: open: EOF"},
 		} {
 			t.Run(row.name, func(t *testing.T) {
 				data := orgRepo(t)

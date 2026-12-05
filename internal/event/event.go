@@ -12,9 +12,11 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/0xbew/livy/internal/ledgerjson"
 	"github.com/0xbew/livy/internal/pathless"
+	"github.com/0xbew/scrub"
 )
 
 // Number is a JSON number kept as its literal, so an integer written into a number field
@@ -64,8 +66,7 @@ func (e Event) Encode() ([]byte, error) {
 }
 
 // Line is the ledger line (without the newline) for rec, a record a writer built, checked as
-// Decode checks one. A ledger.error's reason has every local path cut out: it is often an OS
-// error's text, which names a home folder or a repository's, and the ledger ships.
+// Decode checks one. Its reason, free text on every event that has one, is cleaned (cleanReason).
 func Line(rec map[string]any) ([]byte, error) {
 	raw, err := ledgerjson.Marshal(rec)
 	if err != nil {
@@ -75,12 +76,24 @@ func Line(rec map[string]any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if e.Event != nil && *e.Event == "ledger.error" && e.Reason != nil {
-		reason := pathless.Text(*e.Reason)
+	if e.Reason != nil {
+		reason := cleanReason(*e.Reason)
 		e.Reason = &reason
 	}
 	return e.Encode()
 }
+
+// cleanReason is s with every local path cut out and every email address and secret hidden, as a
+// reason is written: it is often an OS, git or cloud error's text, which names a home folder,
+// a repository's folder or a signed-in account, and the ledger ships. The limit only keeps
+// scrub from cutting the text: a placeholder may be longer than what it hides.
+func cleanReason(s string) string {
+	cut := pathless.Text(s)
+	return scrub.Scrub(cut, scrub.NoDenylist, 2*utf8.RuneCountInString(cut)+reasonMargin)
+}
+
+// reasonMargin is room beyond twice the text for scrub's placeholders on a very short reason.
+const reasonMargin = 100
 
 func asString(v any) (*string, error) {
 	s, ok := v.(string)

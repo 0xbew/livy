@@ -51,7 +51,7 @@ See the [full field list by harness and event](docs/recording.md).
 ## Guarantees
 
 - **Never blocks.** Every hook path exits 0 within Claude Code's hook timeout.
-- **Never fails silently.** If Livy can't write an event or the input is malformed, it writes a `ledger.error` line with the reason.
+- **Never fails silently.** If Livy can't write an event or the input is malformed, it writes a `ledger.error` line with the reason. Before the line is written, local paths are cut out of the reason, and the scrubber hides email addresses and secrets in it.
 - **No network.** Hooks only append to local files. If a line can't acquire the ledger lock in time, it goes to its own file under `spill/` in the data folder rather than being written unlocked.
 - **Create-only sinks.** Livy ships each segment under a key derived from the hash of its bytes. Retries use the same key, and "already there" counts as shipped. Nothing is overwritten.
 - **Additive-only schema.** `schema/ledger-event.schema.json` never removes a field or changes its type. CI checks every change against `main`.
